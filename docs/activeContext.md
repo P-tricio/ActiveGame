@@ -1,7 +1,7 @@
 # Contexto Activo — ActiveGame
 
 ## Foco actual
-**ActiveGame con sprites Micro-Voxel HD sobre Canvas 2D puro** y **5 modos jugables** desplegados en `https://activegame.web.app` (y alias previo `https://activegame-pwa-ar01.web.app`):
+**ActiveGame con sprites Micro-Voxel HD sobre Canvas 2D puro** y **6 modos jugables** desplegados en `https://activegame.web.app` (y alias previo `https://activegame-pwa-ar01.web.app`):
 1. **Arkanoid · Lateral** (paredes reales de rebote `[PLAYFIELD_LEFT, PLAYFIELD_RIGHT]`, ladrillos y pala micro-voxel HD, y saque mediante salto/toque con timeout automático de `5 s`).
 2. **Run & Jump · Trote** (prioridad lateral 80 %, saltos y agachados esporádicos sin repetición consecutiva, escena 2.5D con carretera animada, edificios en perspectiva 1 punto, 3 variantes de árboles y farolas/boosts Ultra-HD).
 3. **Tetris · Cuerpo** (tablero 10×20 micro-voxel HD, mapeo lateral 1:1 independiente del ancho de pieza, rail graduado de 10 columnas, salto para girar y agachado estabilizado para caída rápida).

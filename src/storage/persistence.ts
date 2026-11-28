@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   pongSpeedScale: 1.0,
   keeperSpeedScale: 1.0,
   keeperGoalSize: 'medium',
+  balloonSpeedScale: 1.0,
   cameraOpacity: 0.55,
   durationSec: 60,
   gameMode: 'arkanoid',
@@ -123,6 +124,10 @@ export function loadSettings(): GameSettings {
         parsed.keeperGoalSize === 'small' || parsed.keeperGoalSize === 'large'
           ? (parsed.keeperGoalSize as KeeperGoalSize)
           : 'medium',
+      balloonSpeedScale:
+        typeof parsed.balloonSpeedScale === 'number'
+          ? clamp(parsed.balloonSpeedScale, 0.6, 1.5)
+          : DEFAULT_SETTINGS.balloonSpeedScale,
       cameraOpacity:
         typeof parsed.cameraOpacity === 'number'
           ? clamp(parsed.cameraOpacity, 0, 1)
@@ -134,7 +139,8 @@ export function loadSettings(): GameSettings {
         parsed.gameMode === 'runjump' ||
         parsed.gameMode === 'tetris' ||
         parsed.gameMode === 'pong' ||
-        parsed.gameMode === 'keeper'
+        parsed.gameMode === 'keeper' ||
+        parsed.gameMode === 'balloon'
           ? parsed.gameMode
           : 'arkanoid',
       muted: Boolean(parsed.muted),

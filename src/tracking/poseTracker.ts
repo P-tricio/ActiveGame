@@ -1,6 +1,6 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { LaneConfig, PoseLandmark, TrackerStatus, TrackingSample } from '../types';
-import { PoseTrackingProcessor } from './poseMath';
+import { PoseTrackingProcessor, extractBodyHitPoints } from './poseMath';
 
 const MODEL_ASSET_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
@@ -23,6 +23,7 @@ function createInitialSample(): TrackingSample {
     jogIntensity: 0,
     stepTriggered: false,
     overlayPoints: {
+      head: null,
       leftHip: null,
       rightHip: null,
       leftShoulder: null,
@@ -31,6 +32,8 @@ function createInitialSample(): TrackingSample {
       rightWrist: null,
       leftKnee: null,
       rightKnee: null,
+      leftFoot: null,
+      rightFoot: null,
       activeMid: null
     },
     timestampMs: 0
@@ -53,6 +56,11 @@ export class PoseTracker {
   private latestLandmarks: PoseLandmark[] | null = null;
   private latestSample: TrackingSample = createInitialSample();
   private initPromise: Promise<void> | null = null;
+  private desiredNumPoses: 1 | 2 = 1;
+  private activeNumPoses: 1 | 2 = 1;
+  private optionsQueue: Promise<void> = Promise.resolve();
+  private lastPlayer1BodyX: number | null = null;
+  private lastPlayer2BodyX: number | null = null;
 
   constructor(initialConfig: LaneConfig) {
     this.processor = new PoseTrackingProcessor(initialConfig);
@@ -98,6 +106,25 @@ export class PoseTracker {
     return this.processor.commitCalibration(this.latestLandmarks);
   }
 
+  async setNumPoses(numPoses: 1 | 2): Promise<void> {
+    this.desiredNumPoses = numPoses;
+    if (!this.landmarker || this.activeNumPoses === numPoses) return;
+
+    this.optionsQueue = this.optionsQueue
+      .then(async () => {
+        if (!this.landmarker || this.activeNumPoses === this.desiredNumPoses) return;
+        const target = this.desiredNumPoses;
+        await this.landmarker.setOptions({ numPoses: target });
+        this.activeNumPoses = target;
+        if (target === 1) {
+          this.lastPlayer2BodyX = null;
+        }
+      })
+      .catch(() => undefined);
+
+    return this.optionsQueue;
+  }
+
   async ensureModelLoaded(): Promise<void> {
     if (this.landmarker) return;
     if (this.initPromise) return this.initPromise;
@@ -115,11 +142,12 @@ export class PoseTracker {
               delegate: 'GPU'
             },
             runningMode: 'VIDEO',
-            numPoses: 1,
+            numPoses: this.desiredNumPoses,
             minPoseDetectionConfidence: 0.5,
             minPosePresenceConfidence: 0.5,
             minTrackingConfidence: 0.5
           });
+          this.activeNumPoses = this.desiredNumPoses;
         } catch {
           // Fallback automático a CPU si WebGL/GPU no está disponible en el móvil
           this.landmarker = await PoseLandmarker.createFromOptions(vision, {
@@ -128,11 +156,12 @@ export class PoseTracker {
               delegate: 'CPU'
             },
             runningMode: 'VIDEO',
-            numPoses: 1,
+            numPoses: this.desiredNumPoses,
             minPoseDetectionConfidence: 0.5,
             minPosePresenceConfidence: 0.5,
             minTrackingConfidence: 0.5
           });
+          this.activeNumPoses = this.desiredNumPoses;
         }
         this.status = 'ready';
       } catch (err) {
@@ -218,9 +247,49 @@ export class PoseTracker {
     this.lastInferTimestampMs = safeTimestampMs;
 
     const result = landmarker.detectForVideo(video, safeTimestampMs);
-    const landmarks = result.landmarks?.[0] ?? null;
-    this.latestLandmarks = landmarks;
-    this.latestSample = this.processor.process(landmarks, safeTimestampMs);
+    const allPoses = result.landmarks ?? [];
+
+    let primaryLandmarks: PoseLandmark[] | null = allPoses[0] ?? null;
+    let secondaryLandmarks: PoseLandmark[] | null = null;
+
+    if (allPoses.length >= 2) {
+      const p0 = extractBodyHitPoints(allPoses[0]);
+      const p1 = extractBodyHitPoints(allPoses[1]);
+      if (p0 && p1) {
+        let primaryIsZero = p0.bodyX <= p1.bodyX;
+        if (this.lastPlayer1BodyX !== null && this.lastPlayer2BodyX !== null) {
+          const keepCost =
+            Math.abs(p0.bodyX - this.lastPlayer1BodyX) +
+            Math.abs(p1.bodyX - this.lastPlayer2BodyX);
+          const swapCost =
+            Math.abs(p1.bodyX - this.lastPlayer1BodyX) +
+            Math.abs(p0.bodyX - this.lastPlayer2BodyX);
+          primaryIsZero = keepCost <= swapCost;
+        }
+        primaryLandmarks = primaryIsZero ? allPoses[0] : allPoses[1];
+        secondaryLandmarks = primaryIsZero ? allPoses[1] : allPoses[0];
+        this.lastPlayer1BodyX = primaryIsZero ? p0.bodyX : p1.bodyX;
+        this.lastPlayer2BodyX = primaryIsZero ? p1.bodyX : p0.bodyX;
+      } else if (!p0 && p1) {
+        primaryLandmarks = allPoses[1];
+        this.lastPlayer1BodyX = p1.bodyX;
+      }
+    } else if (allPoses.length === 1) {
+      const p0 = extractBodyHitPoints(allPoses[0]);
+      if (p0) {
+        this.lastPlayer1BodyX = p0.bodyX;
+      }
+    }
+
+    this.latestLandmarks = primaryLandmarks;
+    const sample = this.processor.process(primaryLandmarks, safeTimestampMs);
+    if (secondaryLandmarks) {
+      const secBody = extractBodyHitPoints(secondaryLandmarks);
+      if (secBody) {
+        sample.extraPlayers = [secBody];
+      }
+    }
+    this.latestSample = sample;
   }
 
   stopCamera(): void {

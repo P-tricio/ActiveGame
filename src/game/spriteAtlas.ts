@@ -29,7 +29,9 @@ export type SpriteKey =
   | 'keeper-glove'
   | 'keeper-ball'
   | 'keeper-striker'
-  | 'keeper-striker-run';
+  | 'keeper-striker-run'
+  | 'balloon-shoe'
+  | 'balloon-star';
 
 const SPRITE_KEYS: readonly SpriteKey[] = [
   'runner-run-1',
@@ -62,7 +64,9 @@ const SPRITE_KEYS: readonly SpriteKey[] = [
   'keeper-glove',
   'keeper-ball',
   'keeper-striker',
-  'keeper-striker-run'
+  'keeper-striker-run',
+  'balloon-shoe',
+  'balloon-star'
 ];
 
 export class SpriteAtlas {

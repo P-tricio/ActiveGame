@@ -71,16 +71,31 @@ describe('tvProtocol', () => {
     expect(empty.overlayPoints.activeMid).toBeNull();
   });
 
-  it('preserva lw, lc, ay y muñecas en muestras remotas para TV', () => {
+  it('preserva lw, lc, ay, muñecas, pies, cabeza y extraPlayers en muestras remotas para TV', () => {
     const sample = makeSample({
       source: 'hips',
       rawMirroredX: 0.42,
       overlayPoints: {
         ...createEmptyTrackingSample().overlayPoints,
+        head: { x: 0.42, y: 0.18 },
+        leftKnee: { x: 0.39, y: 0.72 },
+        rightKnee: { x: 0.45, y: 0.73 },
+        leftFoot: { x: 0.38, y: 0.91 },
+        rightFoot: { x: 0.46, y: 0.9 },
         leftWrist: { x: 0.28, y: 0.37 },
         rightWrist: { x: 0.74, y: 0.41 },
         activeMid: { x: 0.42, y: 0.63 }
-      }
+      },
+      extraPlayers: [
+        {
+          bodyX: 0.76,
+          head: { x: 0.76, y: 0.2 },
+          leftKnee: null,
+          rightKnee: null,
+          leftFoot: { x: 0.74, y: 0.89 },
+          rightFoot: { x: 0.79, y: 0.9 }
+        }
+      ]
     });
     const msg = encodeSensorSample('p1', 21, sample, false, {
       laneWidth: 0.78,
@@ -90,13 +105,17 @@ describe('tvProtocol', () => {
     expect(msg.lc).toBeCloseTo(0.47, 3);
     expect(msg.ay).toBeCloseTo(0.63, 3);
     expect(msg.lwx).toBeCloseTo(0.28, 3);
-    expect(msg.lwy).toBeCloseTo(0.37, 3);
     expect(msg.rwx).toBeCloseTo(0.74, 3);
-    expect(msg.rwy).toBeCloseTo(0.41, 3);
+    expect(msg.lfx).toBeCloseTo(0.38, 3);
+    expect(msg.p2b?.bx).toBeCloseTo(0.76, 3);
 
     const decoded = decodeSensorSample(msg);
     expect(decoded.overlayPoints.activeMid).toEqual({ x: 0.42, y: 0.63 });
     expect(decoded.overlayPoints.leftWrist).toEqual({ x: 0.28, y: 0.37 });
     expect(decoded.overlayPoints.rightWrist).toEqual({ x: 0.74, y: 0.41 });
+    expect(decoded.overlayPoints.head).toEqual({ x: 0.42, y: 0.18 });
+    expect(decoded.overlayPoints.leftFoot).toEqual({ x: 0.38, y: 0.91 });
+    expect(decoded.extraPlayers?.[0]?.bodyX).toBeCloseTo(0.76, 3);
+    expect(decoded.extraPlayers?.[0]?.leftFoot).toEqual({ x: 0.74, y: 0.89 });
   });
 });

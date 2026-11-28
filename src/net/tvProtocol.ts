@@ -1,6 +1,28 @@
-import type { GameDurationSec, GameModeId, GamePhase, LaneConfig, TrackingSample, TrackingSource } from '../types';
+import type {
+  BodyHitPoints,
+  GameDurationSec,
+  GameModeId,
+  GamePhase,
+  LaneConfig,
+  TrackingSample,
+  TrackingSource
+} from '../types';
 
 export type TvSlot = 'p1' | 'p2';
+
+export interface CompactBodyMsg {
+  bx: number;
+  hx?: number;
+  hy?: number;
+  lkx?: number;
+  lky?: number;
+  rkx?: number;
+  rky?: number;
+  lfx?: number;
+  lfy?: number;
+  rfx?: number;
+  rfy?: number;
+}
 
 export interface SensorSampleMsg {
   t: 'sp';
@@ -25,6 +47,17 @@ export interface SensorSampleMsg {
   lwy?: number;
   rwx?: number;
   rwy?: number;
+  hx?: number;
+  hy?: number;
+  lkx?: number;
+  lky?: number;
+  rkx?: number;
+  rky?: number;
+  lfx?: number;
+  lfy?: number;
+  rfx?: number;
+  rfy?: number;
+  p2b?: CompactBodyMsg;
 }
 
 export interface SensorCommandMsg {
@@ -111,6 +144,7 @@ export function createEmptyTrackingSample(): TrackingSample {
     jogIntensity: 0,
     stepTriggered: false,
     overlayPoints: {
+      head: null,
       leftHip: null,
       rightHip: null,
       leftShoulder: null,
@@ -119,10 +153,43 @@ export function createEmptyTrackingSample(): TrackingSample {
       rightWrist: null,
       leftKnee: null,
       rightKnee: null,
+      leftFoot: null,
+      rightFoot: null,
       activeMid: null
     },
     timestampMs: 0
   };
+}
+
+function encodeBodyToCompact(body: BodyHitPoints): CompactBodyMsg {
+  const out: CompactBodyMsg = { bx: round3(clamp(body.bodyX, 0, 1)) };
+  if (body.head) {
+    out.hx = round3(clamp(body.head.x, 0, 1));
+    out.hy = round3(clamp(body.head.y, 0, 1));
+  }
+  if (body.leftKnee) {
+    out.lkx = round3(clamp(body.leftKnee.x, 0, 1));
+    out.lky = round3(clamp(body.leftKnee.y, 0, 1));
+  }
+  if (body.rightKnee) {
+    out.rkx = round3(clamp(body.rightKnee.x, 0, 1));
+    out.rky = round3(clamp(body.rightKnee.y, 0, 1));
+  }
+  if (body.leftFoot) {
+    out.lfx = round3(clamp(body.leftFoot.x, 0, 1));
+    out.lfy = round3(clamp(body.leftFoot.y, 0, 1));
+  }
+  if (body.rightFoot) {
+    out.rfx = round3(clamp(body.rightFoot.x, 0, 1));
+    out.rfy = round3(clamp(body.rightFoot.y, 0, 1));
+  }
+  return out;
+}
+
+function pt(x?: number, y?: number): { x: number; y: number } | null {
+  return typeof x === 'number' && typeof y === 'number'
+    ? { x: clamp(x, 0, 1), y: clamp(y, 0, 1) }
+    : null;
 }
 
 export function encodeSensorSample(
@@ -149,16 +216,40 @@ export function encodeSensorSample(
     st: sample.stepTriggered || latchedStep ? 1 : 0,
     ts: Math.round(sample.timestampMs)
   };
-  if (sample.overlayPoints.activeMid) {
-    msg.ay = round3(clamp(sample.overlayPoints.activeMid.y, 0, 1));
+  const op = sample.overlayPoints;
+  if (op.activeMid) {
+    msg.ay = round3(clamp(op.activeMid.y, 0, 1));
   }
-  if (sample.overlayPoints.leftWrist) {
-    msg.lwx = round3(clamp(sample.overlayPoints.leftWrist.x, 0, 1));
-    msg.lwy = round3(clamp(sample.overlayPoints.leftWrist.y, 0, 1));
+  if (op.leftWrist) {
+    msg.lwx = round3(clamp(op.leftWrist.x, 0, 1));
+    msg.lwy = round3(clamp(op.leftWrist.y, 0, 1));
   }
-  if (sample.overlayPoints.rightWrist) {
-    msg.rwx = round3(clamp(sample.overlayPoints.rightWrist.x, 0, 1));
-    msg.rwy = round3(clamp(sample.overlayPoints.rightWrist.y, 0, 1));
+  if (op.rightWrist) {
+    msg.rwx = round3(clamp(op.rightWrist.x, 0, 1));
+    msg.rwy = round3(clamp(op.rightWrist.y, 0, 1));
+  }
+  if (op.head) {
+    msg.hx = round3(clamp(op.head.x, 0, 1));
+    msg.hy = round3(clamp(op.head.y, 0, 1));
+  }
+  if (op.leftKnee) {
+    msg.lkx = round3(clamp(op.leftKnee.x, 0, 1));
+    msg.lky = round3(clamp(op.leftKnee.y, 0, 1));
+  }
+  if (op.rightKnee) {
+    msg.rkx = round3(clamp(op.rightKnee.x, 0, 1));
+    msg.rky = round3(clamp(op.rightKnee.y, 0, 1));
+  }
+  if (op.leftFoot) {
+    msg.lfx = round3(clamp(op.leftFoot.x, 0, 1));
+    msg.lfy = round3(clamp(op.leftFoot.y, 0, 1));
+  }
+  if (op.rightFoot) {
+    msg.rfx = round3(clamp(op.rightFoot.x, 0, 1));
+    msg.rfy = round3(clamp(op.rightFoot.y, 0, 1));
+  }
+  if (sample.extraPlayers?.[0]) {
+    msg.p2b = encodeBodyToCompact(sample.extraPlayers[0]);
   }
   if (lane) {
     msg.lw = round3(clamp(lane.laneWidth, 0.2, 1));
@@ -170,6 +261,19 @@ export function encodeSensorSample(
 export function decodeSensorSample(msg: SensorSampleMsg): TrackingSample {
   const source = decodeSource(msg.src);
   const normX = clamp(msg.nx, 0, 1);
+  const extraPlayers: BodyHitPoints[] | undefined = msg.p2b
+    ? [
+        {
+          bodyX: clamp(msg.p2b.bx, 0, 1),
+          head: pt(msg.p2b.hx, msg.p2b.hy),
+          leftKnee: pt(msg.p2b.lkx, msg.p2b.lky),
+          rightKnee: pt(msg.p2b.rkx, msg.p2b.rky),
+          leftFoot: pt(msg.p2b.lfx, msg.p2b.lfy),
+          rightFoot: pt(msg.p2b.rfx, msg.p2b.rfy)
+        }
+      ]
+    : undefined;
+
   return {
     normX,
     rawMirroredX: clamp(msg.rx, 0, 1),
@@ -186,20 +290,17 @@ export function decodeSensorSample(msg: SensorSampleMsg): TrackingSample {
     jogIntensity: clamp(msg.ji, 0, 1),
     stepTriggered: msg.st === 1,
     overlayPoints: {
+      head: pt(msg.hx, msg.hy),
       leftHip: null,
       rightHip: null,
       leftShoulder: null,
       rightShoulder: null,
-      leftWrist:
-        typeof msg.lwx === 'number' && typeof msg.lwy === 'number'
-          ? { x: clamp(msg.lwx, 0, 1), y: clamp(msg.lwy, 0, 1) }
-          : null,
-      rightWrist:
-        typeof msg.rwx === 'number' && typeof msg.rwy === 'number'
-          ? { x: clamp(msg.rwx, 0, 1), y: clamp(msg.rwy, 0, 1) }
-          : null,
-      leftKnee: null,
-      rightKnee: null,
+      leftWrist: pt(msg.lwx, msg.lwy),
+      rightWrist: pt(msg.rwx, msg.rwy),
+      leftKnee: pt(msg.lkx, msg.lky),
+      rightKnee: pt(msg.rkx, msg.rky),
+      leftFoot: pt(msg.lfx, msg.lfy),
+      rightFoot: pt(msg.rfx, msg.rfy),
       activeMid:
         source === 'lost'
           ? null
@@ -208,6 +309,7 @@ export function decodeSensorSample(msg: SensorSampleMsg): TrackingSample {
               y: typeof msg.ay === 'number' ? clamp(msg.ay, 0, 1) : 0.5
             }
     },
+    extraPlayers,
     timestampMs: msg.ts
   };
 }

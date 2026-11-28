@@ -19,6 +19,7 @@ function makeSample(overrides: Partial<TrackingSample> = {}): TrackingSample {
     jogIntensity: 0,
     stepTriggered: false,
     overlayPoints: {
+      head: null,
       leftHip: null,
       rightHip: null,
       leftShoulder: null,
@@ -27,6 +28,8 @@ function makeSample(overrides: Partial<TrackingSample> = {}): TrackingSample {
       rightWrist: null,
       leftKnee: null,
       rightKnee: null,
+      leftFoot: null,
+      rightFoot: null,
       activeMid: null
     },
     timestampMs: 1000,

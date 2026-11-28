@@ -1,4 +1,6 @@
 import { SoundEngine } from '../audio/soundEngine';
+import { BalloonEngine } from '../game/balloonEngine';
+import { BalloonRenderer } from '../game/balloonRenderer';
 import { ArkanoidEngine } from '../game/engine';
 import { KeeperEngine } from '../game/keeperEngine';
 import { KeeperRenderer } from '../game/keeperRenderer';
@@ -69,6 +71,8 @@ export class AppController {
   private readonly pongRenderer: PongRenderer;
   private readonly keeperEngine: KeeperEngine;
   private readonly keeperRenderer: KeeperRenderer;
+  private readonly balloonEngine: BalloonEngine;
+  private readonly balloonRenderer: BalloonRenderer;
 
   private readonly videoEl = getEl<HTMLVideoElement>('camera-video');
   private readonly tvRemoteVideoEl = getEl<HTMLVideoElement>('tv-remote-video');
@@ -163,6 +167,7 @@ export class AppController {
   private readonly btnModeTetris = getEl<HTMLButtonElement>('btn-mode-tetris');
   private readonly btnModePong = getEl<HTMLButtonElement>('btn-mode-pong');
   private readonly btnModeKeeper = getEl<HTMLButtonElement>('btn-mode-keeper');
+  private readonly btnModeBalloon = getEl<HTMLButtonElement>('btn-mode-balloon');
   private readonly btnRjLeft = getEl<HTMLButtonElement>('btn-rj-left');
   private readonly btnRjJump = getEl<HTMLButtonElement>('btn-rj-jump');
   private readonly btnRjDuck = getEl<HTMLButtonElement>('btn-rj-duck');
@@ -230,6 +235,8 @@ export class AppController {
   private readonly stepBackGate = new StepBackCalibrationGate();
   private demoNormX = 0.5;
   private demoNormY = 0.48;
+  private demoBalloonKickTimer = 0;
+  private lastTvModeSeen: GameModeId = 'arkanoid';
   private keysPressed = new Set<string>();
   private lastCountdownBeep = 4;
 
@@ -391,11 +398,27 @@ export class AppController {
       onCountdownTick: () => this.sound.playCountdownBeep(false)
     });
     this.keeperRenderer = new KeeperRenderer(this.gameCanvas, this.spriteAtlas);
+    this.balloonEngine = new BalloonEngine({
+      onTouch: (combo, surface) => {
+        if (surface === 'foot') {
+          this.sound.playBrickBreak(Math.min(6, combo), true);
+        } else {
+          this.sound.playPaddleHit();
+        }
+      },
+      onPass: () => this.sound.playDashStrike(),
+      onStar: () => this.sound.playPowerActivate(),
+      onPop: () => this.sound.playMiss(),
+      onNewBalloon: () => this.sound.playWaveClear(),
+      onCountdownTick: () => this.sound.playCountdownBeep(false)
+    });
+    this.balloonRenderer = new BalloonRenderer(this.gameCanvas, this.spriteAtlas);
     void this.spriteAtlas.preload();
 
     this.bindEvents();
     this.setupFullscreenSupport();
     this.syncSettingsUi();
+    this.syncTrackerPoseCount();
     this.syncDailyUi();
     this.checkOrientation();
     this.checkOfflineReady();
@@ -447,6 +470,7 @@ export class AppController {
       this.settings.gameMode = mode;
       saveSettings(this.settings);
       this.syncSettingsUi();
+      this.syncTrackerPoseCount();
       this.broadcastCurrentTvState();
     };
 
@@ -455,6 +479,7 @@ export class AppController {
     this.btnModeTetris.addEventListener('click', () => setMode('tetris'));
     this.btnModePong.addEventListener('click', () => setMode('pong'));
     this.btnModeKeeper.addEventListener('click', () => setMode('keeper'));
+    this.btnModeBalloon.addEventListener('click', () => setMode('balloon'));
 
     this.btnMenuTv.addEventListener('click', () => void this.startTvHostMode());
     this.btnTvShowQr.addEventListener('click', () => {
@@ -548,6 +573,8 @@ export class AppController {
         this.settings.pongSpeedScale = scale;
       } else if (this.settings.gameMode === 'keeper') {
         this.settings.keeperSpeedScale = scale;
+      } else if (this.settings.gameMode === 'balloon') {
+        this.settings.balloonSpeedScale = scale;
       } else {
         this.settings.ballSpeedScale = scale;
       }
@@ -560,6 +587,8 @@ export class AppController {
           this.pongEngine.setSpeedScale(scale);
         } else if (this.settings.gameMode === 'keeper') {
           this.keeperEngine.setSpeedScale(scale);
+        } else if (this.settings.gameMode === 'balloon') {
+          this.balloonEngine.setSpeedScale(scale);
         } else {
           this.runJumpEngine.setSpeedScale(scale);
         }
@@ -846,14 +875,18 @@ export class AppController {
         this.activeControlMode !== 'demo' ||
         (this.settings.gameMode !== 'arkanoid' &&
           this.settings.gameMode !== 'pong' &&
-          this.settings.gameMode !== 'keeper')
+          this.settings.gameMode !== 'keeper' &&
+          this.settings.gameMode !== 'balloon')
       ) {
         return;
       }
       const rect = this.gameCanvas.getBoundingClientRect();
       if (rect.width <= 0) return;
       this.demoNormX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      if (this.settings.gameMode === 'keeper' && rect.height > 0) {
+      if (
+        (this.settings.gameMode === 'keeper' || this.settings.gameMode === 'balloon') &&
+        rect.height > 0
+      ) {
         this.demoNormY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
       }
     };
@@ -861,14 +894,14 @@ export class AppController {
     this.gameCanvas.addEventListener('pointermove', (e) => updatePointer(e.clientX, e.clientY));
     this.gameCanvas.addEventListener('pointerdown', (e) => {
       updatePointer(e.clientX, e.clientY);
-      if (
-        this.phase === 'playing' &&
-        this.activeControlMode === 'demo' &&
-        this.settings.gameMode === 'arkanoid' &&
-        this.arkanoidEngine.respawnTimer > 0
-      ) {
-        this.sound.unlock();
-        this.arkanoidEngine.triggerServe();
+      if (this.phase === 'playing' && this.activeControlMode === 'demo') {
+        if (this.settings.gameMode === 'arkanoid' && this.arkanoidEngine.respawnTimer > 0) {
+          this.sound.unlock();
+          this.arkanoidEngine.triggerServe();
+        } else if (this.settings.gameMode === 'balloon') {
+          this.sound.unlock();
+          this.demoBalloonKickTimer = 0.14;
+        }
       }
     });
 
@@ -1290,12 +1323,13 @@ export class AppController {
 
   private handleTvSensorCommand(cmd: SensorCommandMsg): void {
     if (!this.tvHost) return;
-    if (cmd.kind === 'set_mode' && cmd.mode) {
-      this.settings.gameMode = cmd.mode;
-      saveSettings(this.settings);
-      this.syncSettingsUi();
-      this.broadcastCurrentTvState();
-    } else if (cmd.kind === 'set_duration' && cmd.durationSec) {
+      if (cmd.kind === 'set_mode' && cmd.mode) {
+        this.settings.gameMode = cmd.mode;
+        saveSettings(this.settings);
+        this.syncSettingsUi();
+        this.syncTrackerPoseCount();
+        this.broadcastCurrentTvState();
+      } else if (cmd.kind === 'set_duration' && cmd.durationSec) {
       this.settings.durationSec = cmd.durationSec;
       saveSettings(this.settings);
       this.syncSettingsUi();
@@ -1343,6 +1377,8 @@ export class AppController {
         onTvState: (state) => {
           const prevTvPhase = this.lastTvPhaseSeen;
           this.lastTvPhaseSeen = state.phase;
+          this.lastTvModeSeen = state.mode;
+          this.syncTrackerPoseCount();
           if (prevTvPhase === 'countdown' && state.phase === 'playing') {
             this.tracker.commitCalibrationNow();
           }
@@ -1427,9 +1463,16 @@ export class AppController {
     this.btnSensorPause.textContent = state.phase === 'paused' ? 'Reanudar' : 'Pausa';
   }
 
+  private syncTrackerPoseCount(): void {
+    const activeMode = this.phoneSensor ? this.lastTvModeSeen : this.settings.gameMode;
+    const wantTwo = !this.tvHost && activeMode === 'balloon';
+    void this.tracker.setNumPoses(wantTwo ? 2 : 1);
+  }
+
   private closePhoneSensor(): void {
     this.phoneSensor?.close();
     this.phoneSensor = null;
+    this.syncTrackerPoseCount();
   }
 
   private openPongLobby(): void {
@@ -1744,6 +1787,7 @@ export class AppController {
     saveSettings(this.settings);
     this.demoNormX = 0.5;
     this.demoNormY = 0.48;
+    this.demoBalloonKickTimer = 0;
     if (this.settings.gameMode === 'runjump') {
       this.runJumpEngine.startNewGame(this.settings.durationSec, this.settings.runJumpSpeedScale);
       this.runJumpEngine.setDemoJogging(true);
@@ -1758,6 +1802,9 @@ export class AppController {
         this.settings.keeperSpeedScale,
         this.settings.keeperGoalSize
       );
+    } else if (this.settings.gameMode === 'balloon') {
+      this.demoNormY = 0.78;
+      this.balloonEngine.startNewGame(this.settings.durationSec, this.settings.balloonSpeedScale);
     } else {
       this.arkanoidEngine.startNewGame(this.settings.durationSec, 0.5, this.settings.ballSpeedScale);
     }
@@ -1807,12 +1854,14 @@ export class AppController {
     const isTetris = mode === 'tetris';
     const isPong = mode === 'pong';
     const isKeeper = mode === 'keeper';
+    const isBalloon = mode === 'balloon';
 
     this.btnModeArkanoid.classList.toggle('active', mode === 'arkanoid');
     this.btnModeRunJump.classList.toggle('active', isRunJump);
     this.btnModeTetris.classList.toggle('active', isTetris);
     this.btnModePong.classList.toggle('active', isPong);
     this.btnModeKeeper.classList.toggle('active', isKeeper);
+    this.btnModeBalloon.classList.toggle('active', isBalloon);
 
     this.brandSubtitle.textContent = isRunJump
       ? 'Muévete entre carriles, trota y supera saltos o agachados puntuales.'
@@ -1822,7 +1871,9 @@ export class AppController {
           ? 'Duelo Pong 1v1 entre dos móviles (o contra IA). Vídeo 100 % local.'
           : isKeeper
             ? 'Para penaltis con ambas manos, muévete bajo palos y agáchate en rasos.'
-            : 'Muévete lateralmente para controlar la pala. Vídeo 100 % local.';
+            : isBalloon
+              ? '¡Que no caiga! Da toques con pies, rodillas o cabeza (1 o 2 jugadores en sala).'
+              : 'Muévete lateralmente para controlar la pala. Vídeo 100 % local.';
 
     const speedLabelTitle = isRunJump
       ? 'Velocidad de carrera'
@@ -1830,7 +1881,9 @@ export class AppController {
         ? 'Velocidad de caída'
         : isKeeper
           ? 'Potencia de tiros'
-          : 'Velocidad de bola';
+          : isBalloon
+            ? 'Gravedad de globos'
+            : 'Velocidad de bola';
     this.speedSettingLabel.textContent = speedLabelTitle;
     this.pauseSpeedLabel.textContent = speedLabelTitle;
 
@@ -1862,7 +1915,9 @@ export class AppController {
           ? this.settings.pongSpeedScale
           : isKeeper
             ? this.settings.keeperSpeedScale
-            : this.settings.ballSpeedScale;
+            : isBalloon
+              ? this.settings.balloonSpeedScale
+              : this.settings.ballSpeedScale;
     const speedPct = Math.round(activeSpeed * 100);
     const speedLabel = this.formatSpeedLabel(activeSpeed);
     this.ballSpeedSlider.value = String(speedPct);
@@ -2043,6 +2098,8 @@ export class AppController {
       this.pongRenderer.render(this.pongEngine, cameraBg, badge);
     } else if (this.settings.gameMode === 'keeper') {
       this.keeperRenderer.render(this.keeperEngine, timeSec, cameraBg);
+    } else if (this.settings.gameMode === 'balloon') {
+      this.balloonRenderer.render(this.balloonEngine, timeSec, cameraBg);
     } else {
       this.arkanoidRenderer.render(this.arkanoidEngine, cameraBg);
     }
@@ -2333,6 +2390,11 @@ export class AppController {
             this.settings.keeperSpeedScale,
             this.settings.keeperGoalSize
           );
+        } else if (this.settings.gameMode === 'balloon') {
+          this.balloonEngine.startNewGame(
+            this.settings.durationSec,
+            this.settings.balloonSpeedScale
+          );
         } else {
           this.arkanoidEngine.startNewGame(
             this.settings.durationSec,
@@ -2438,6 +2500,39 @@ export class AppController {
           this.keeperEngine.updateFromSample(sample, activeVideo.lane, dtSec, videoAspect);
         }
         finished = this.keeperEngine.step(dtSec);
+      } else if (this.settings.gameMode === 'balloon') {
+        if (this.activeControlMode === 'demo') {
+          const moveLeft = this.keysPressed.has('arrowleft') || this.keysPressed.has('a');
+          const moveRight = this.keysPressed.has('arrowright') || this.keysPressed.has('d');
+          const moveUp = this.keysPressed.has('arrowup') || this.keysPressed.has('w');
+          const moveDown = this.keysPressed.has('arrowdown') || this.keysPressed.has('s');
+          if (moveLeft) this.demoNormX = Math.max(0, this.demoNormX - 1.15 * dtSec);
+          if (moveRight) this.demoNormX = Math.min(1, this.demoNormX + 1.15 * dtSec);
+          if (moveUp) this.demoNormY = Math.max(0, this.demoNormY - 1.05 * dtSec);
+          if (moveDown) this.demoNormY = Math.min(1, this.demoNormY + 1.05 * dtSec);
+          const kickBoost = this.demoBalloonKickTimer > 0;
+          if (this.demoBalloonKickTimer > 0) {
+            this.demoBalloonKickTimer = Math.max(0, this.demoBalloonKickTimer - dtSec);
+          }
+          this.balloonEngine.updateFromDemoPointer(this.demoNormX, this.demoNormY, dtSec, kickBoost);
+        } else {
+          const videoAspect =
+            activeVideo.video && activeVideo.video.videoHeight > 0
+              ? activeVideo.video.videoWidth / activeVideo.video.videoHeight
+              : 16 / 9;
+          const secondTvSample =
+            this.tvHost && this.tvHost.isSlotConnected('p2')
+              ? this.tvHost.getLatestSample('p2')
+              : null;
+          this.balloonEngine.updateFromSamples(
+            sample,
+            activeVideo.lane,
+            dtSec,
+            videoAspect,
+            secondTvSample
+          );
+        }
+        finished = this.balloonEngine.step(dtSec);
       } else {
         if (this.activeControlMode === 'demo') {
           const moveLeft = this.keysPressed.has('arrowleft') || this.keysPressed.has('a');
@@ -2606,6 +2701,31 @@ export class AppController {
       this.statCombo.textContent = `x${stats.maxCombo}`;
       this.labelStat6.textContent = 'Goles encajados';
       this.statBricks.textContent = String(stats.goalsConceded);
+    } else if (this.settings.gameMode === 'balloon') {
+      const isNewRecord = updateHighScore(
+        this.settings,
+        this.settings.durationSec,
+        this.balloonEngine.score,
+        'balloon'
+      );
+      const stats = this.balloonEngine.getSummary(isNewRecord);
+      this.dailyActivity = recordCompletedSession(stats.durationSec, stats.totalTouches);
+
+      this.summaryScore.textContent = stats.score.toLocaleString('es-ES');
+      this.recordBadge.classList.toggle('hidden', !stats.isNewRecord);
+
+      this.labelStat1.textContent = 'Toques totales';
+      this.statCrossings.textContent = String(stats.totalTouches);
+      this.labelStat2.textContent = 'Toques de pie';
+      this.statDistance.textContent = String(stats.footTouches);
+      this.labelStat3.textContent = 'Pases coop';
+      this.statDashes.textContent = String(stats.coopPasses);
+      this.labelStat4.textContent = 'Racha en aire';
+      this.statSquats.textContent = `${stats.bestAirTimeSec} s`;
+      this.labelStat5.textContent = 'Estrellas';
+      this.statCombo.textContent = String(stats.starsCollected);
+      this.labelStat6.textContent = 'Caídas';
+      this.statBricks.textContent = String(stats.drops);
     } else {
       const isNewRecord = updateHighScore(
         this.settings,

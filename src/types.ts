@@ -8,7 +8,7 @@ export const GAME_DURATIONS_SEC = [60, 90, 300, 600, 1800] as const;
 
 export type GameDurationSec = (typeof GAME_DURATIONS_SEC)[number];
 
-export type GameModeId = 'arkanoid' | 'runjump' | 'tetris' | 'pong' | 'keeper';
+export type GameModeId = 'arkanoid' | 'runjump' | 'tetris' | 'pong' | 'keeper' | 'balloon';
 
 export type KeeperGoalSize = 'small' | 'medium' | 'large';
 
@@ -39,6 +39,15 @@ export interface LaneConfig {
   laneWidth: number;
   /** Centro horizontal espejado del carril (por defecto 0.50) */
   laneCenter: number;
+}
+
+export interface BodyHitPoints {
+  bodyX: number;
+  head: { x: number; y: number } | null;
+  leftKnee: { x: number; y: number } | null;
+  rightKnee: { x: number; y: number } | null;
+  leftFoot: { x: number; y: number } | null;
+  rightFoot: { x: number; y: number } | null;
 }
 
 export interface TrackingSample {
@@ -72,6 +81,7 @@ export interface TrackingSample {
   stepTriggered: boolean;
   /** Puntos espejados para dibujar el indicador en la vista de calibración */
   overlayPoints: {
+    head: { x: number; y: number } | null;
     leftHip: { x: number; y: number } | null;
     rightHip: { x: number; y: number } | null;
     leftShoulder: { x: number; y: number } | null;
@@ -80,8 +90,12 @@ export interface TrackingSample {
     rightWrist: { x: number; y: number } | null;
     leftKnee: { x: number; y: number } | null;
     rightKnee: { x: number; y: number } | null;
+    leftFoot: { x: number; y: number } | null;
+    rightFoot: { x: number; y: number } | null;
     activeMid: { x: number; y: number } | null;
   };
+  /** Jugadores adicionales detectados en la misma cámara (modo cooperativo 2J) */
+  extraPlayers?: BodyHitPoints[];
   timestampMs: number;
 }
 
@@ -94,6 +108,7 @@ export interface GameSettings {
   pongSpeedScale: number;
   keeperSpeedScale: number;
   keeperGoalSize: KeeperGoalSize;
+  balloonSpeedScale: number;
   cameraOpacity: number;
   durationSec: GameDurationSec;
   gameMode: GameModeId;
@@ -256,5 +271,19 @@ export interface KeeperSessionStats {
   topCornerSaves: number;
   maxCombo: number;
   wallModesTriggered: number;
+  isNewRecord: boolean;
+}
+
+export interface BalloonSessionStats {
+  score: number;
+  durationSec: GameDurationSec;
+  totalTouches: number;
+  footTouches: number;
+  coopPasses: number;
+  starsCollected: number;
+  drops: number;
+  bestAirTimeSec: number;
+  maxCombo: number;
+  maxBalloons: number;
   isNewRecord: boolean;
 }

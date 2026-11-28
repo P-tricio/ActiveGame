@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { POSE_LANDMARK, PoseTrackingProcessor } from '../src/tracking/poseMath';
+import {
+  POSE_LANDMARK,
+  PoseTrackingProcessor,
+  extractBodyHitPoints
+} from '../src/tracking/poseMath';
 import type { PoseLandmark } from '../src/types';
 
 function makeLandmarks(opts: {
@@ -192,5 +196,21 @@ describe('PoseTrackingProcessor', () => {
       sample = proc.process(makeLandmarks({ hipY: 0.68 }), 133 + i * 33);
     }
     expect(sample.hipDropDelta).toBeGreaterThan(0.06);
+  });
+
+  it('extrae cabeza, rodillas y pies espejados en extractBodyHitPoints para 2P', () => {
+    const lm = makeLandmarks({ hipCenterX: 0.25 });
+    lm[POSE_LANDMARK.LEFT_KNEE] = { x: 0.22, y: 0.75, visibility: 0.9 };
+    lm[POSE_LANDMARK.RIGHT_KNEE] = { x: 0.28, y: 0.76, visibility: 0.9 };
+    lm[POSE_LANDMARK.LEFT_FOOT_INDEX] = { x: 0.21, y: 0.92, visibility: 0.8 };
+    lm[POSE_LANDMARK.RIGHT_FOOT_INDEX] = { x: 0.5, y: 0.5, visibility: 0.1 };
+    lm[POSE_LANDMARK.RIGHT_ANKLE] = { x: 0.29, y: 0.9, visibility: 0.7 };
+
+    const body = extractBodyHitPoints(lm);
+    expect(body).not.toBeNull();
+    expect(body!.bodyX).toBeCloseTo(0.75, 2);
+    expect(body!.head?.x).toBeCloseTo(0.75, 2);
+    expect(body!.leftFoot?.x).toBeCloseTo(0.79, 2);
+    expect(body!.rightFoot?.x).toBeCloseTo(0.71, 2);
   });
 });

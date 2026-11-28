@@ -1,0 +1,40 @@
+Copyright (c) 2026 Patricio (patricioescabe@gmail.com).
+Todos los derechos reservados. / All Rights Reserved.
+
+AVISO DE LICENCIA PROPIETARIA (USO RESTRINGIDO)
+
+Este software, incluyendo su código fuente, algoritmos, arquitectura,
+activos gráficos (sprites Micro-Voxel, iconos y estilos), audio procedural
+y documentación técnica (en adelante, el "Software"), es propiedad
+intelectual exclusiva de su titular.
+
+SALVO AUTORIZACIÓN EXPRESA Y POR ESCRITO DEL TITULAR, QUEDA PROHIBIDO:
+1. Copiar, clonar, reproducir o distribuir total o parcialmente el Software.
+2. Modificar, adaptar, traducir o crear obras derivadas basadas en el Software.
+3. Publicar, alojar, sublicenciar, alquilar, vender o explotar comercialmente
+   el Software o cualquiera de sus activos visuales.
+4. Descompilar, realizar ingeniería inversa o extraer código/activos con fines
+   de redistribución o competencia.
+
+El acceso de lectura al código en este repositorio no implica concesión de
+ninguna licencia de uso, copia, bifurcación comercial o redistribución.
+
+Las bibliotecas y herramientas de terceros empleadas por el proyecto (como
+MediaPipe Tasks Vision, Firebase SDK, Vite, TypeScript o QRCode) se distribuyen
+bajo sus respectivas licencias originales de código abierto.
+
+---
+
+PROPRIETARY LICENSE NOTICE (ALL RIGHTS RESERVED)
+
+This software, including its source code, algorithms, architecture, visual
+assets (Micro-Voxel sprites, icons, and styles), procedural audio, and
+technical documentation (collectively, the "Software"), is the exclusive
+intellectual property of the copyright holder.
+
+NO PERMISSION IS GRANTED TO COPY, MODIFY, MERGE, PUBLISH, DISTRIBUTE,
+SUBLICENSE, RENT, SELL, OR OTHERWISE EXPLOIT ANY PART OF THIS SOFTWARE WITHOUT
+PRIOR WRITTEN CONSENT FROM THE COPYRIGHT HOLDER.
+
+Third-party open-source dependencies remain governed by their respective
+original licenses.

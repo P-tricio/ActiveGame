@@ -1,7 +1,32 @@
-node_modules
-dist
-public/mediapipe/wasm
-assets-src
-.DS_Store
+# Dependencias y artefactos de compilación
+node_modules/
+dist/
+dev-dist/
+coverage/
+.vite/
+.vitest/
+*.tsbuildinfo
+
+# Caché local de Firebase y activos generados/copiados
+.firebase/
+public/mediapipe/wasm/
+assets-src/
+
+# Secretos, claves y variables de entorno
+.env
+.env.*
+!.env.example
+*service-account*.json
+*serviceAccount*.json
+*.pem
+*.key
+
+# Logs y archivos del sistema / IDE
 *.log
-.firebase
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json

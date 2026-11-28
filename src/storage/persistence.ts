@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   runJumpSpeedScale: 1.0,
   tetrisSpeedScale: 1.0,
   pongSpeedScale: 1.0,
+  keeperSpeedScale: 1.0,
   cameraOpacity: 0.55,
   durationSec: 60,
   gameMode: 'arkanoid',
@@ -112,6 +113,10 @@ export function loadSettings(): GameSettings {
         typeof parsed.pongSpeedScale === 'number'
           ? clamp(parsed.pongSpeedScale, 0.6, 1.5)
           : DEFAULT_SETTINGS.pongSpeedScale,
+      keeperSpeedScale:
+        typeof parsed.keeperSpeedScale === 'number'
+          ? clamp(parsed.keeperSpeedScale, 0.6, 1.5)
+          : DEFAULT_SETTINGS.keeperSpeedScale,
       cameraOpacity:
         typeof parsed.cameraOpacity === 'number'
           ? clamp(parsed.cameraOpacity, 0, 1)
@@ -120,7 +125,10 @@ export function loadSettings(): GameSettings {
         ? parsed.durationSec
         : DEFAULT_SETTINGS.durationSec,
       gameMode:
-        parsed.gameMode === 'runjump' || parsed.gameMode === 'tetris' || parsed.gameMode === 'pong'
+        parsed.gameMode === 'runjump' ||
+        parsed.gameMode === 'tetris' ||
+        parsed.gameMode === 'pong' ||
+        parsed.gameMode === 'keeper'
           ? parsed.gameMode
           : 'arkanoid',
       muted: Boolean(parsed.muted),

@@ -71,12 +71,14 @@ describe('tvProtocol', () => {
     expect(empty.overlayPoints.activeMid).toBeNull();
   });
 
-  it('preserva lw, lc y ay en muestras remotas para alinear el vídeo en TV', () => {
+  it('preserva lw, lc, ay y muñecas en muestras remotas para TV', () => {
     const sample = makeSample({
       source: 'hips',
       rawMirroredX: 0.42,
       overlayPoints: {
         ...createEmptyTrackingSample().overlayPoints,
+        leftWrist: { x: 0.28, y: 0.37 },
+        rightWrist: { x: 0.74, y: 0.41 },
         activeMid: { x: 0.42, y: 0.63 }
       }
     });
@@ -87,8 +89,14 @@ describe('tvProtocol', () => {
     expect(msg.lw).toBeCloseTo(0.78, 3);
     expect(msg.lc).toBeCloseTo(0.47, 3);
     expect(msg.ay).toBeCloseTo(0.63, 3);
+    expect(msg.lwx).toBeCloseTo(0.28, 3);
+    expect(msg.lwy).toBeCloseTo(0.37, 3);
+    expect(msg.rwx).toBeCloseTo(0.74, 3);
+    expect(msg.rwy).toBeCloseTo(0.41, 3);
 
     const decoded = decodeSensorSample(msg);
     expect(decoded.overlayPoints.activeMid).toEqual({ x: 0.42, y: 0.63 });
+    expect(decoded.overlayPoints.leftWrist).toEqual({ x: 0.28, y: 0.37 });
+    expect(decoded.overlayPoints.rightWrist).toEqual({ x: 0.74, y: 0.41 });
   });
 });

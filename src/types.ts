@@ -8,7 +8,7 @@ export const GAME_DURATIONS_SEC = [60, 90, 300, 600, 1800] as const;
 
 export type GameDurationSec = (typeof GAME_DURATIONS_SEC)[number];
 
-export type GameModeId = 'arkanoid' | 'runjump' | 'tetris' | 'pong';
+export type GameModeId = 'arkanoid' | 'runjump' | 'tetris' | 'pong' | 'keeper';
 
 export type PongRole = 'host' | 'guest' | 'solo_ai';
 
@@ -90,6 +90,7 @@ export interface GameSettings {
   runJumpSpeedScale: number;
   tetrisSpeedScale: number;
   pongSpeedScale: number;
+  keeperSpeedScale: number;
   cameraOpacity: number;
   durationSec: GameDurationSec;
   gameMode: GameModeId;
@@ -240,5 +241,17 @@ export interface PongSessionStats {
   outcome: 'win' | 'lose' | 'draw';
   rttMs: number;
   transportLabel: string;
+  isNewRecord: boolean;
+}
+
+export interface KeeperSessionStats {
+  score: number;
+  durationSec: GameDurationSec;
+  saves: number;
+  goalsConceded: number;
+  saveRatePct: number;
+  topCornerSaves: number;
+  maxCombo: number;
+  wallModesTriggered: number;
   isNewRecord: boolean;
 }

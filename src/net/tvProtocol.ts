@@ -21,6 +21,10 @@ export interface SensorSampleMsg {
   lw?: number;
   lc?: number;
   ay?: number;
+  lwx?: number;
+  lwy?: number;
+  rwx?: number;
+  rwy?: number;
 }
 
 export interface SensorCommandMsg {
@@ -148,6 +152,14 @@ export function encodeSensorSample(
   if (sample.overlayPoints.activeMid) {
     msg.ay = round3(clamp(sample.overlayPoints.activeMid.y, 0, 1));
   }
+  if (sample.overlayPoints.leftWrist) {
+    msg.lwx = round3(clamp(sample.overlayPoints.leftWrist.x, 0, 1));
+    msg.lwy = round3(clamp(sample.overlayPoints.leftWrist.y, 0, 1));
+  }
+  if (sample.overlayPoints.rightWrist) {
+    msg.rwx = round3(clamp(sample.overlayPoints.rightWrist.x, 0, 1));
+    msg.rwy = round3(clamp(sample.overlayPoints.rightWrist.y, 0, 1));
+  }
   if (lane) {
     msg.lw = round3(clamp(lane.laneWidth, 0.2, 1));
     msg.lc = round3(clamp(lane.laneCenter, 0.05, 0.95));
@@ -178,8 +190,14 @@ export function decodeSensorSample(msg: SensorSampleMsg): TrackingSample {
       rightHip: null,
       leftShoulder: null,
       rightShoulder: null,
-      leftWrist: null,
-      rightWrist: null,
+      leftWrist:
+        typeof msg.lwx === 'number' && typeof msg.lwy === 'number'
+          ? { x: clamp(msg.lwx, 0, 1), y: clamp(msg.lwy, 0, 1) }
+          : null,
+      rightWrist:
+        typeof msg.rwx === 'number' && typeof msg.rwy === 'number'
+          ? { x: clamp(msg.rwx, 0, 1), y: clamp(msg.rwy, 0, 1) }
+          : null,
       leftKnee: null,
       rightKnee: null,
       activeMid:

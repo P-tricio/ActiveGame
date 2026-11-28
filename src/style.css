@@ -711,6 +711,10 @@ input[type='range']::-moz-range-thumb {
   gap: 6px;
 }
 
+#mode-group .seg-btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 #duration-group {
   gap: 5px;
 }
@@ -1249,6 +1253,11 @@ input[type='range']::-moz-range-thumb {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.sensor-remote-controls .segmented-group {
+  grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
+  grid-auto-flow: row;
 }
 
 .sensor-remote-grid {

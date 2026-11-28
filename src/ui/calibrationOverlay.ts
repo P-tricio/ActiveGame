@@ -84,6 +84,8 @@ export function renderCalibrationPreview(
   drawJoint(overlayPoints.rightShoulder, 'rgba(235, 184, 61, 0.9)');
   drawJoint(overlayPoints.leftHip, 'rgba(105, 222, 110, 0.92)');
   drawJoint(overlayPoints.rightHip, 'rgba(16, 185, 129, 0.9)');
+  drawJoint(overlayPoints.leftWrist, 'rgba(56, 189, 248, 0.92)', 6);
+  drawJoint(overlayPoints.rightWrist, 'rgba(56, 189, 248, 0.92)', 6);
 
   if (overlayPoints.activeMid) {
     const px = overlayPoints.activeMid.x * w;

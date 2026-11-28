@@ -33,6 +33,7 @@ import type {
   GameModeId,
   GamePhase,
   GameSettings,
+  KeeperGoalSize,
   LaneConfig,
   PongRole,
   TrackingSample
@@ -184,6 +185,14 @@ export class AppController {
 
   private readonly durationButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>('#duration-group [data-duration]')
+  );
+  private readonly keeperGoalRow = getEl<HTMLElement>('keeper-goal-row');
+  private readonly pauseKeeperGoalRow = getEl<HTMLElement>('pause-keeper-goal-row');
+  private readonly keeperGoalButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('#keeper-goal-group [data-goal-size]')
+  );
+  private readonly pauseKeeperGoalButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('#pause-keeper-goal-row [data-pause-goal-size]')
   );
   private readonly btnMenuMute = getEl<HTMLButtonElement>('btn-menu-mute');
   private readonly btnHudMute = getEl<HTMLButtonElement>('btn-hud-mute');
@@ -575,6 +584,25 @@ export class AppController {
     this.pauseOpacitySlider.addEventListener('input', () =>
       updateCamOpacity(this.pauseOpacitySlider.value)
     );
+
+    const setKeeperGoalSize = (size: KeeperGoalSize) => {
+      this.settings.keeperGoalSize = size;
+      this.keeperEngine.setGoalSize(size);
+      saveSettings(this.settings);
+      this.syncSettingsUi();
+    };
+    for (const btn of this.keeperGoalButtons) {
+      btn.addEventListener('click', () => {
+        const size = btn.dataset.goalSize as KeeperGoalSize | undefined;
+        if (size) setKeeperGoalSize(size);
+      });
+    }
+    for (const btn of this.pauseKeeperGoalButtons) {
+      btn.addEventListener('click', () => {
+        const size = btn.dataset.pauseGoalSize as KeeperGoalSize | undefined;
+        if (size) setKeeperGoalSize(size);
+      });
+    }
 
     getEl<HTMLButtonElement>('btn-recenter').addEventListener('click', () => {
       const ok = this.tracker.calibrateNow(true);
@@ -1725,7 +1753,11 @@ export class AppController {
       this.pongMatchRole = 'solo_ai';
       this.pongEngine.startNewMatch('solo_ai', this.settings.durationSec, this.settings.pongSpeedScale);
     } else if (this.settings.gameMode === 'keeper') {
-      this.keeperEngine.startNewGame(this.settings.durationSec, this.settings.keeperSpeedScale);
+      this.keeperEngine.startNewGame(
+        this.settings.durationSec,
+        this.settings.keeperSpeedScale,
+        this.settings.keeperGoalSize
+      );
     } else {
       this.arkanoidEngine.startNewGame(this.settings.durationSec, 0.5, this.settings.ballSpeedScale);
     }
@@ -1846,6 +1878,14 @@ export class AppController {
 
     for (const btn of this.durationButtons) {
       btn.classList.toggle('active', Number(btn.dataset.duration) === this.settings.durationSec);
+    }
+    this.keeperGoalRow.classList.toggle('hidden', !isKeeper);
+    this.pauseKeeperGoalRow.classList.toggle('hidden', !isKeeper);
+    for (const btn of this.keeperGoalButtons) {
+      btn.classList.toggle('active', btn.dataset.goalSize === this.settings.keeperGoalSize);
+    }
+    for (const btn of this.pauseKeeperGoalButtons) {
+      btn.classList.toggle('active', btn.dataset.pauseGoalSize === this.settings.keeperGoalSize);
     }
 
     const best = getHighScore(this.settings, mode, this.settings.durationSec);
@@ -2290,7 +2330,8 @@ export class AppController {
         } else if (this.settings.gameMode === 'keeper') {
           this.keeperEngine.startNewGame(
             this.settings.durationSec,
-            this.settings.keeperSpeedScale
+            this.settings.keeperSpeedScale,
+            this.settings.keeperGoalSize
           );
         } else {
           this.arkanoidEngine.startNewGame(

@@ -10,6 +10,8 @@ export type GameDurationSec = (typeof GAME_DURATIONS_SEC)[number];
 
 export type GameModeId = 'arkanoid' | 'runjump' | 'tetris' | 'pong' | 'keeper';
 
+export type KeeperGoalSize = 'small' | 'medium' | 'large';
+
 export type PongRole = 'host' | 'guest' | 'solo_ai';
 
 export type RunJumpAction = 'jump' | 'duck' | 'hit_left' | 'hit_right';
@@ -91,6 +93,7 @@ export interface GameSettings {
   tetrisSpeedScale: number;
   pongSpeedScale: number;
   keeperSpeedScale: number;
+  keeperGoalSize: KeeperGoalSize;
   cameraOpacity: number;
   durationSec: GameDurationSec;
   gameMode: GameModeId;

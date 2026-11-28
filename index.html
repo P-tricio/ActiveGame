@@ -194,6 +194,17 @@
               />
             </div>
 
+            <div id="keeper-goal-row" class="setting-row hidden">
+              <div class="setting-label">
+                <span>Tamaño de portería</span>
+              </div>
+              <div id="keeper-goal-group" class="segmented-group" role="group" aria-label="Tamaño de portería">
+                <button class="seg-btn" type="button" data-goal-size="small">Pequeña</button>
+                <button class="seg-btn active" type="button" data-goal-size="medium">Normal</button>
+                <button class="seg-btn" type="button" data-goal-size="large">Grande</button>
+              </div>
+            </div>
+
             <div class="setting-row">
               <div class="setting-label">
                 <span>Fondo de cámara en partida</span>
@@ -354,6 +365,16 @@
                 <strong id="pause-opacity-value">55%</strong>
               </div>
               <input id="pause-opacity-slider" type="range" min="0" max="100" step="5" value="55" />
+            </div>
+            <div id="pause-keeper-goal-row" class="setting-row hidden">
+              <div class="setting-label">
+                <span>Tamaño de portería</span>
+              </div>
+              <div class="segmented-group" role="group" aria-label="Tamaño de portería en pausa">
+                <button class="seg-btn" type="button" data-pause-goal-size="small">Pequeña</button>
+                <button class="seg-btn active" type="button" data-pause-goal-size="medium">Normal</button>
+                <button class="seg-btn" type="button" data-pause-goal-size="large">Grande</button>
+              </div>
             </div>
           </div>
           <div class="cta-stack">

@@ -1,25 +1,34 @@
 import { COLORS, LOGICAL_HEIGHT, LOGICAL_WIDTH } from './constants';
 import {
-  GOAL_BOTTOM,
-  GOAL_LEFT,
-  GOAL_RIGHT,
-  GOAL_TOP,
   PENALTY_ORIGIN_X,
   PENALTY_ORIGIN_Y,
   WALL_MODE_STREAK,
   computeKeeperCameraLayout,
   type KeeperEngine,
   type KeeperGloveState,
+  type KeeperGoalSpec,
   type KeeperShot
 } from './keeperEngine';
 import type { CameraBackgroundOverlay } from './renderer';
 import type { SpriteAtlas } from './spriteAtlas';
 import { formatCountdown } from './timeFormat';
 
+interface CrowdFlash {
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+  size: number;
+}
+
 export class KeeperRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly atlas: SpriteAtlas | undefined;
+
+  private crowdFlashes: CrowdFlash[] = [];
+  private nextFlashCooldown = 0.7;
+  private lastTimeSec = 0;
 
   constructor(canvas: HTMLCanvasElement, atlas?: SpriteAtlas) {
     this.canvas = canvas;
@@ -42,15 +51,56 @@ export class KeeperRenderer {
     }
   }
 
+  private updateCrowdFlashes(dtSec: number, engine: KeeperEngine): void {
+    for (let i = this.crowdFlashes.length - 1; i >= 0; i--) {
+      this.crowdFlashes[i].life -= dtSec;
+      if (this.crowdFlashes[i].life <= 0) {
+        this.crowdFlashes.splice(i, 1);
+      }
+    }
+
+    const spawnFlash = () => {
+      if (this.crowdFlashes.length >= 5) return;
+      const x = 40 + Math.random() * (LOGICAL_WIDTH - 80);
+      const curveDip = -Math.sin((x / LOGICAL_WIDTH) * Math.PI) * 18;
+      const y = 175 + Math.random() * 110 + curveDip;
+      const maxLife = 0.07 + Math.random() * 0.06;
+      this.crowdFlashes.push({
+        x,
+        y,
+        life: maxLife,
+        maxLife,
+        size: 6 + Math.random() * 6
+      });
+    };
+
+    this.nextFlashCooldown -= dtSec;
+    if (this.nextFlashCooldown <= 0) {
+      spawnFlash();
+      this.nextFlashCooldown = 0.4 + Math.random() * 1.4;
+    }
+
+    // Destellos breves adicionales tras una parada o gol (nunca rítmicos)
+    if ((engine.goalFlashTimer > 0.29 || engine.saveFlashTimer > 0.18) && this.crowdFlashes.length < 4) {
+      spawnFlash();
+    }
+  }
+
   render(
     engine: KeeperEngine,
     timeSec: number,
     cameraBg?: CameraBackgroundOverlay
   ): void {
     this.resize();
+    const dtSec =
+      this.lastTimeSec > 0 ? Math.max(0, Math.min(0.05, timeSec - this.lastTimeSec)) : 0.016;
+    this.lastTimeSec = timeSec;
+    this.updateCrowdFlashes(dtSec, engine);
+
     const { ctx, canvas } = this;
     const width = canvas.width;
     const height = canvas.height;
+    const goalSpec = engine.getGoalSpec();
 
     ctx.save();
     ctx.fillStyle = COLORS.bg;
@@ -78,12 +128,12 @@ export class KeeperRenderer {
     );
 
     this.drawStadiumBackdrop(ctx, engine, timeSec);
-    this.drawPitch(ctx);
+    this.drawPitch(ctx, goalSpec);
     if (cameraBg && hasLiveCamera) {
-      this.drawScaledCameraBackdrop(ctx, cameraBg);
+      this.drawScaledCameraBackdrop(ctx, cameraBg, engine);
     }
     this.drawStriker(ctx, engine, timeSec);
-    this.drawGoal3D(ctx, engine);
+    this.drawGoal3D(ctx, engine, goalSpec);
 
     if (engine.activeShot) {
       this.drawTargetReticle(ctx, engine.activeShot, timeSec);
@@ -92,7 +142,7 @@ export class KeeperRenderer {
     this.drawKeeper(ctx, engine, hasLiveCamera);
 
     if (engine.activeShot) {
-      this.drawShotBall(ctx, engine.activeShot);
+      this.drawShotBall(ctx, engine.activeShot, goalSpec);
     }
 
     this.drawImpactRings(ctx, engine);
@@ -126,7 +176,7 @@ export class KeeperRenderer {
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, horizonY);
 
-    // Anillo superior e inferior de gradas
+    // Anillos de gradas en perspectiva
     ctx.fillStyle = '#090e1a';
     ctx.beginPath();
     ctx.moveTo(0, 170);
@@ -145,37 +195,50 @@ export class KeeperRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Filas de público + flashes fotográficos ocasionales
+    // Público sereno y estático en gradas (sin vaivén ni parpadeos rítmicos)
     for (let row = 0; row < 4; row++) {
       const baseY = 198 + row * 38;
       for (let i = 0; i < 42; i++) {
-        const px = 18 + i * 30 + ((row % 2) * 14);
+        const px = 18 + i * 30 + (row % 2) * 14;
         const curveDip = -Math.sin((px / LOGICAL_WIDTH) * Math.PI) * 20;
         const py = baseY + curveDip;
         const hash = Math.sin(i * 19.3 + row * 7.1);
-        const cheerOffset =
-          engine.goalFlashTimer > 0 || engine.saveFlashTimer > 0
-            ? Math.sin(timeSec * 18 + i) * 3
-            : Math.sin(timeSec * 2.5 + i * 0.8) * 1.2;
 
         ctx.fillStyle =
           hash > 0.4
-            ? 'rgba(56, 189, 248, 0.22)'
+            ? 'rgba(56, 189, 248, 0.2)'
             : hash < -0.45
-              ? 'rgba(255, 82, 27, 0.22)'
-              : 'rgba(226, 232, 240, 0.14)';
+              ? 'rgba(255, 82, 27, 0.2)'
+              : 'rgba(226, 232, 240, 0.12)';
         ctx.beginPath();
-        ctx.arc(px, py + cheerOffset, 4.2, 0, Math.PI * 2);
+        ctx.arc(px, py, 4.1, 0, Math.PI * 2);
         ctx.fill();
-
-        const flashVal = Math.sin(timeSec * 4.7 + i * 3.1 + row * 5.7);
-        if (flashVal > 0.975) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-          ctx.beginPath();
-          ctx.arc(px, py - 2, 5.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
       }
+    }
+
+    // Destellos de cámara orgánicos e irregulares
+    for (const flash of this.crowdFlashes) {
+      const alpha = Math.max(0, Math.min(1, flash.life / flash.maxLife));
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.88;
+      const g = ctx.createRadialGradient(flash.x, flash.y, 0.5, flash.x, flash.y, flash.size * 2.2);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      g.addColorStop(0.45, 'rgba(224, 242, 254, 0.35)');
+      g.addColorStop(1, 'rgba(224, 242, 254, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(flash.x, flash.y, flash.size * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(flash.x - flash.size, flash.y);
+      ctx.lineTo(flash.x + flash.size, flash.y);
+      ctx.moveTo(flash.x, flash.y - flash.size);
+      ctx.lineTo(flash.x, flash.y + flash.size);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // 4 torres de focos con haces volumétricos diagonales
@@ -187,7 +250,6 @@ export class KeeperRenderer {
     ];
     for (const t of towers) {
       const ty = 118;
-      // Haz volumétrico
       const beamGrad = ctx.createLinearGradient(t.x, ty, t.x + t.dir * 260, horizonY + 120);
       beamGrad.addColorStop(0, 'rgba(254, 249, 195, 0.2)');
       beamGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.06)');
@@ -201,7 +263,6 @@ export class KeeperRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Carcasa + halo foco
       const glow = ctx.createRadialGradient(t.x, ty, 6, t.x, ty, 92);
       glow.addColorStop(0, 'rgba(255, 255, 240, 0.72)');
       glow.addColorStop(0.35, 'rgba(186, 230, 253, 0.22)');
@@ -244,7 +305,7 @@ export class KeeperRenderer {
     ctx.fillRect(0, ledY, LOGICAL_WIDTH, 2);
   }
 
-  private drawPitch(ctx: CanvasRenderingContext2D): void {
+  private drawPitch(ctx: CanvasRenderingContext2D, g: KeeperGoalSpec): void {
     const grassTop = PENALTY_ORIGIN_Y - 14;
     const turfGrad = ctx.createLinearGradient(0, grassTop, 0, LOGICAL_HEIGHT);
     turfGrad.addColorStop(0, '#103720');
@@ -253,7 +314,6 @@ export class KeeperRenderer {
     ctx.fillStyle = turfGrad;
     ctx.fillRect(0, grassTop, LOGICAL_WIDTH, LOGICAL_HEIGHT - grassTop);
 
-    // Franjas de corte horizontales escorzadas
     ctx.fillStyle = 'rgba(105, 222, 110, 0.065)';
     for (let i = 0; i < 7; i++) {
       const t0 = i / 7;
@@ -263,8 +323,6 @@ export class KeeperRenderer {
       ctx.fillRect(0, y0, LOGICAL_WIDTH, y1 - y0);
     }
 
-    // Franjas radiales convergentes al punto de fuga superior
-    const vanishY = grassTop - 150;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
     for (let s = -4; s <= 4; s += 2) {
       const topX0 = PENALTY_ORIGIN_X + s * 65;
@@ -279,9 +337,8 @@ export class KeeperRenderer {
       ctx.closePath();
       ctx.fill();
     }
-    void vanishY;
 
-    // Área grande + área pequeña en perspectiva
+    // Área grande
     ctx.strokeStyle = 'rgba(248, 250, 252, 0.34)';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -291,17 +348,17 @@ export class KeeperRenderer {
     ctx.lineTo(LOGICAL_WIDTH, LOGICAL_HEIGHT - 12);
     ctx.stroke();
 
-    // Área pequeña frente a portería
+    // Área pequeña adaptada al tamaño de portería
     ctx.strokeStyle = 'rgba(248, 250, 252, 0.42)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(GOAL_LEFT - 24, GOAL_BOTTOM);
-    ctx.lineTo(GOAL_LEFT + 76, GOAL_BOTTOM - 94);
-    ctx.lineTo(GOAL_RIGHT - 76, GOAL_BOTTOM - 94);
-    ctx.lineTo(GOAL_RIGHT + 24, GOAL_BOTTOM);
+    ctx.moveTo(Math.max(12, g.left - 24), g.bottom);
+    ctx.lineTo(g.left + 76, g.bottom - 94);
+    ctx.lineTo(g.right - 76, g.bottom - 94);
+    ctx.lineTo(Math.min(LOGICAL_WIDTH - 12, g.right + 24), g.bottom);
     ctx.stroke();
 
-    // Punto de penalti + desgaste sutil alrededor
+    // Punto de penalti + desgaste sutil
     ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
     ctx.beginPath();
     ctx.ellipse(PENALTY_ORIGIN_X, PENALTY_ORIGIN_Y + 14, 24, 6, 0, 0, Math.PI * 2);
@@ -315,7 +372,8 @@ export class KeeperRenderer {
 
   private drawScaledCameraBackdrop(
     ctx: CanvasRenderingContext2D,
-    cameraBg: CameraBackgroundOverlay
+    cameraBg: CameraBackgroundOverlay,
+    engine: KeeperEngine
   ): void {
     const video = cameraBg.video;
     if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) return;
@@ -323,7 +381,8 @@ export class KeeperRenderer {
     const camOpacity = Math.max(0, Math.min(1, cameraBg.opacity));
     const layout = computeKeeperCameraLayout(
       cameraBg.lane,
-      video.videoWidth / video.videoHeight
+      video.videoWidth / video.videoHeight,
+      engine.goalSize
     );
 
     ctx.save();
@@ -337,7 +396,6 @@ export class KeeperRenderer {
     ctx.drawImage(video, 0, 0, layout.drawW, layout.drawH);
     ctx.restore();
 
-    // Velo sutil de contraste dentro del área de juego
     ctx.save();
     ctx.fillStyle = `rgba(10, 16, 26, ${(0.34 - camOpacity * 0.14).toFixed(2)})`;
     ctx.fillRect(0, 76, LOGICAL_WIDTH, LOGICAL_HEIGHT - 76);
@@ -350,15 +408,19 @@ export class KeeperRenderer {
     timeSec: number
   ): void {
     const shot = engine.activeShot;
-    const windup = shot?.phase === 'windup' ? engine.strikerKickPose : 0;
-    const runStep = shot
-      ? shot.phase === 'windup'
-        ? (windup - 0.5) * 14
-        : 8
-      : Math.sin(timeSec * 3.2) * 2.5;
+    const runSprite = this.atlas?.get('keeper-striker-run');
+    const kickSprite = this.atlas?.get('keeper-striker');
 
-    const sx = PENALTY_ORIGIN_X + (shot ? (shot.targetX < PENALTY_ORIGIN_X ? 14 : -14) : 0);
-    const sy = PENALTY_ORIGIN_Y + 10 + runStep * 0.45;
+    let sx = PENALTY_ORIGIN_X;
+    let sy = PENALTY_ORIGIN_Y - 24;
+    let spriteScale = 0.82;
+    let scaleXMult = 1;
+    let scaleYMult = 1;
+    let tilt = 0;
+    let hop = 0;
+    let flip = 1;
+    let activeSprite = runSprite ?? kickSprite;
+
     const kindColor =
       shot?.kind === 'golden'
         ? COLORS.edgeGold
@@ -368,61 +430,114 @@ export class KeeperRenderer {
             ? COLORS.cyan
             : '#EFECE4';
 
+    if (!shot) {
+      // Espera respirando detrás del punto de penalti
+      hop = Math.sin(timeSec * 2.4) * 1.8;
+      scaleYMult = 1 + Math.sin(timeSec * 2.4) * 0.015;
+    } else if (shot.phase === 'windup') {
+      const p = Math.max(0, Math.min(1, shot.phaseTimer / shot.windupDuration));
+      const side = shot.approachSide;
+      const startX = PENALTY_ORIGIN_X + side * 92;
+      const startY = PENALTY_ORIGIN_Y - 36;
+      const endX = PENALTY_ORIGIN_X + side * 16;
+      const endY = PENALTY_ORIGIN_Y + 10;
+
+      const runT = Math.min(1, p / 0.82);
+      const ease = runT * runT * 0.4 + runT * 0.6;
+      const curveArc = Math.sin(runT * Math.PI) * side * 18;
+
+      sx = startX + (endX - startX) * ease + curveArc;
+      sy = startY + (endY - startY) * ease;
+      spriteScale = 0.78 + ease * 0.28;
+      flip = side > 0 ? 1 : -1;
+
+      if (p < 0.8) {
+        // Carrera dinámica en 3.5 zancadas
+        activeSprite = runSprite ?? kickSprite;
+        const stride = Math.sin(runT * Math.PI * 3.5);
+        hop = Math.abs(stride) * 10;
+        tilt = stride * 0.09;
+      } else {
+        // Última décima: arma la pierna para golpear
+        activeSprite = kickSprite ?? runSprite;
+        const plantT = (p - 0.8) / 0.2;
+        tilt = -side * (0.08 + plantT * 0.14);
+        scaleYMult = 1 - plantT * 0.06;
+        scaleXMult = 1 + plantT * 0.05;
+      }
+    } else {
+      // Golpeo y continuación en flight / saved / goal
+      activeSprite = kickSprite ?? runSprite;
+      const side = shot.approachSide;
+      const t = Math.min(1, shot.phaseTimer / 0.28);
+      flip = side > 0 ? 1 : -1;
+      sx = PENALTY_ORIGIN_X + side * 16 - side * t * 14;
+      sy = PENALTY_ORIGIN_Y + 10 + t * 8;
+      spriteScale = 1.06;
+
+      if (shot.phase === 'flight' && shot.phaseTimer < 0.22) {
+        const impact = 1 - shot.phaseTimer / 0.22;
+        scaleXMult = 1 + impact * 0.14;
+        scaleYMult = 1 - impact * 0.1;
+        tilt = side * impact * 0.16;
+      } else if (shot.phase === 'goal') {
+        hop = Math.abs(Math.sin(shot.phaseTimer * 9)) * 12;
+      } else if (shot.phase === 'saved') {
+        tilt = -side * 0.08;
+        sy -= 4;
+      }
+    }
+
     ctx.save();
-    // Sombra en césped
+    // Sombra en césped ligada a la posición y altura del delantero
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    const shadowScale = Math.max(0.75, 1 - hop * 0.018);
     ctx.beginPath();
-    ctx.ellipse(sx, sy + 6, 26, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, sy + 6, 26 * spriteScale * shadowScale, 7 * spriteScale * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Aura de carga durante la preparación
+    // Aura de carga durante preparación de tiro
     if (shot && shot.phase === 'windup') {
-      const chargeR = 26 + windup * 26;
+      const p = Math.max(0, Math.min(1, shot.phaseTimer / shot.windupDuration));
+      const chargeR = 24 + p * 26;
       ctx.strokeStyle = kindColor;
       ctx.lineWidth = 3;
-      ctx.globalAlpha = 0.35 + windup * 0.5;
+      ctx.globalAlpha = 0.28 + p * 0.48;
       ctx.beginPath();
-      ctx.arc(sx, sy - 34, chargeR, 0, Math.PI * 2);
+      ctx.arc(sx, sy - 34 * spriteScale - hop, chargeR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
-    const strikerSprite = this.atlas?.get('keeper-striker');
-    if (strikerSprite) {
-      const drawH = 98;
-      const drawW = (strikerSprite.width / strikerSprite.height) * drawH;
-      const kickTilt = shot
-        ? shot.phase === 'windup'
-          ? (windup - 0.5) * 0.16
-          : Math.sin(engine.strikerKickPose * Math.PI) * 0.18
-        : 0;
-      const flip = shot && shot.targetX > PENALTY_ORIGIN_X ? -1 : 1;
-
-      ctx.translate(sx, sy);
-      ctx.scale(flip, 1);
-      ctx.rotate(kickTilt);
-      ctx.drawImage(strikerSprite, -drawW * 0.5, -drawH + 6, drawW, drawH);
+    if (activeSprite) {
+      const drawH = 98 * spriteScale;
+      const drawW = (activeSprite.width / activeSprite.height) * drawH;
+      ctx.translate(sx, sy - hop);
+      ctx.rotate(tilt);
+      ctx.scale(flip * scaleXMult, scaleYMult);
+      ctx.drawImage(activeSprite, -drawW * 0.5, -drawH + 6, drawW, drawH);
     } else {
-      // Fallback vectorial limpio
       const kickSwing = shot ? Math.sin(engine.strikerKickPose * Math.PI) * 14 : 0;
+      ctx.translate(sx, sy - hop);
+      ctx.scale(spriteScale * scaleXMult, spriteScale * scaleYMult);
       ctx.strokeStyle = '#1E293B';
       ctx.lineWidth = 7;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(sx - 7, sy - 22);
-      ctx.lineTo(sx - 11, sy);
-      ctx.moveTo(sx + 7, sy - 22);
-      ctx.lineTo(sx + 10 + kickSwing * 0.5, sy - kickSwing * 0.4);
+      ctx.moveTo(-7, -22);
+      ctx.lineTo(-11, 0);
+      ctx.moveTo(7, -22);
+      ctx.lineTo(10 + kickSwing * 0.5, -kickSwing * 0.4);
       ctx.stroke();
 
       ctx.fillStyle = kindColor;
       ctx.beginPath();
-      ctx.roundRect(sx - 14, sy - 50, 28, 30, 6);
+      ctx.roundRect(-14, -50, 28, 30, 6);
       ctx.fill();
 
       ctx.fillStyle = '#F5D0A9';
       ctx.beginPath();
-      ctx.arc(sx, sy - 60, 10, 0, Math.PI * 2);
+      ctx.arc(0, -60, 10, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -440,11 +555,15 @@ export class KeeperRenderer {
     }
   }
 
-  private drawGoal3D(ctx: CanvasRenderingContext2D, engine: KeeperEngine): void {
-    const backLeft = GOAL_LEFT + 54;
-    const backRight = GOAL_RIGHT - 54;
-    const backTop = GOAL_TOP + 34;
-    const backBottom = GOAL_BOTTOM - 56;
+  private drawGoal3D(
+    ctx: CanvasRenderingContext2D,
+    engine: KeeperEngine,
+    g: KeeperGoalSpec
+  ): void {
+    const backLeft = g.left + 54;
+    const backRight = g.right - 54;
+    const backTop = g.top + 34;
+    const backBottom = g.bottom - 56;
     const ripple = engine.netRipple;
 
     const displace = (x: number, y: number): { x: number; y: number } => {
@@ -457,52 +576,46 @@ export class KeeperRenderer {
     };
 
     ctx.save();
-    // Sombra interior de la portería
     ctx.fillStyle = 'rgba(4, 8, 16, 0.24)';
     ctx.beginPath();
-    ctx.moveTo(GOAL_LEFT, GOAL_TOP);
-    ctx.lineTo(GOAL_RIGHT, GOAL_TOP);
-    ctx.lineTo(GOAL_RIGHT, GOAL_BOTTOM);
-    ctx.lineTo(GOAL_LEFT, GOAL_BOTTOM);
+    ctx.moveTo(g.left, g.top);
+    ctx.lineTo(g.right, g.top);
+    ctx.lineTo(g.right, g.bottom);
+    ctx.lineTo(g.left, g.bottom);
     ctx.closePath();
     ctx.fill();
 
-    // Redes laterales y techo en perspectiva
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.16)';
     ctx.lineWidth = 1.4;
     for (let i = 0; i <= 8; i++) {
       const t = i / 8;
-      // Lateral izquierdo
-      const ly = GOAL_TOP + (GOAL_BOTTOM - GOAL_TOP) * t;
+      const ly = g.top + (g.bottom - g.top) * t;
       const bly = backTop + (backBottom - backTop) * t;
       ctx.beginPath();
-      ctx.moveTo(GOAL_LEFT, ly);
+      ctx.moveTo(g.left, ly);
       ctx.lineTo(backLeft, bly);
       ctx.stroke();
 
-      // Lateral derecho
       ctx.beginPath();
-      ctx.moveTo(GOAL_RIGHT, ly);
+      ctx.moveTo(g.right, ly);
       ctx.lineTo(backRight, bly);
       ctx.stroke();
 
-      // Profundidad vertical en lados
-      const lx = GOAL_LEFT + (backLeft - GOAL_LEFT) * t;
-      const topY = GOAL_TOP + (backTop - GOAL_TOP) * t;
-      const botY = GOAL_BOTTOM + (backBottom - GOAL_BOTTOM) * t;
+      const lx = g.left + (backLeft - g.left) * t;
+      const topY = g.top + (backTop - g.top) * t;
+      const botY = g.bottom + (backBottom - g.bottom) * t;
       ctx.beginPath();
       ctx.moveTo(lx, topY);
       ctx.lineTo(lx, botY);
       ctx.stroke();
 
-      const rx = GOAL_RIGHT + (backRight - GOAL_RIGHT) * t;
+      const rx = g.right + (backRight - g.right) * t;
       ctx.beginPath();
       ctx.moveTo(rx, topY);
       ctx.lineTo(rx, botY);
       ctx.stroke();
     }
 
-    // Malla trasera deformable al encajar gol
     const cols = 20;
     const rows = 10;
     ctx.strokeStyle = 'rgba(241, 245, 249, 0.17)';
@@ -529,7 +642,6 @@ export class KeeperRenderer {
       ctx.stroke();
     }
 
-    // Armazón trasero oscuro
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -539,15 +651,13 @@ export class KeeperRenderer {
     ctx.lineTo(backRight, backBottom);
     ctx.stroke();
 
-    // Línea de gol blanca nítida
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.moveTo(GOAL_LEFT, GOAL_BOTTOM);
-    ctx.lineTo(GOAL_RIGHT, GOAL_BOTTOM);
+    ctx.moveTo(g.left, g.bottom);
+    ctx.lineTo(g.right, g.bottom);
     ctx.stroke();
 
-    // Postes y larguero frontales cilíndricos
     const postColor = engine.wallModeTimer > 0 ? '#EBB83D' : '#F8FAFC';
     const postHighlight = engine.wallModeTimer > 0 ? '#FEF3C7' : '#FFFFFF';
     ctx.lineCap = 'round';
@@ -556,33 +666,32 @@ export class KeeperRenderer {
     ctx.strokeStyle = '#090E1A';
     ctx.lineWidth = 22;
     ctx.beginPath();
-    ctx.moveTo(GOAL_LEFT, GOAL_BOTTOM);
-    ctx.lineTo(GOAL_LEFT, GOAL_TOP);
-    ctx.lineTo(GOAL_RIGHT, GOAL_TOP);
-    ctx.lineTo(GOAL_RIGHT, GOAL_BOTTOM);
+    ctx.moveTo(g.left, g.bottom);
+    ctx.lineTo(g.left, g.top);
+    ctx.lineTo(g.right, g.top);
+    ctx.lineTo(g.right, g.bottom);
     ctx.stroke();
 
     ctx.strokeStyle = postColor;
     ctx.lineWidth = 14;
     ctx.beginPath();
-    ctx.moveTo(GOAL_LEFT, GOAL_BOTTOM);
-    ctx.lineTo(GOAL_LEFT, GOAL_TOP);
-    ctx.lineTo(GOAL_RIGHT, GOAL_TOP);
-    ctx.lineTo(GOAL_RIGHT, GOAL_BOTTOM);
+    ctx.moveTo(g.left, g.bottom);
+    ctx.lineTo(g.left, g.top);
+    ctx.lineTo(g.right, g.top);
+    ctx.lineTo(g.right, g.bottom);
     ctx.stroke();
 
     ctx.strokeStyle = postHighlight;
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(GOAL_LEFT - 3, GOAL_BOTTOM);
-    ctx.lineTo(GOAL_LEFT - 3, GOAL_TOP - 3);
-    ctx.lineTo(GOAL_RIGHT + 3, GOAL_TOP - 3);
+    ctx.moveTo(g.left - 3, g.bottom);
+    ctx.lineTo(g.left - 3, g.top - 3);
+    ctx.lineTo(g.right + 3, g.top - 3);
     ctx.stroke();
 
-    // Brillo de escuadras
-    for (const cx of [GOAL_LEFT, GOAL_RIGHT]) {
+    for (const cx of [g.left, g.right]) {
       ctx.fillStyle = postColor;
-      ctx.fillRect(cx - 10, GOAL_TOP - 10, 20, 20);
+      ctx.fillRect(cx - 10, g.top - 10, 20, 20);
     }
 
     ctx.restore();
@@ -607,7 +716,6 @@ export class KeeperRenderer {
             : '#F59E0B';
 
     ctx.save();
-    // Guía curva punteada durante la preparación de un tiro con rosca
     if (shot.kind === 'curve' && shot.phase === 'windup') {
       ctx.strokeStyle = COLORS.cyan;
       ctx.globalAlpha = 0.45;
@@ -642,7 +750,6 @@ export class KeeperRenderer {
     ctx.arc(shot.targetX, shot.targetY, r, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Escuadras tácticas giratorias
     ctx.translate(shot.targetX, shot.targetY);
     ctx.rotate(timeSec * 3.0);
     ctx.beginPath();
@@ -678,32 +785,43 @@ export class KeeperRenderer {
   ): void {
     const wallActive = engine.wallModeTimer > 0;
     const gloveRadius = engine.getActiveGloveRadius();
+    const g = engine.getGoalSpec();
 
     ctx.save();
     if (hasLiveCamera) {
-      // Con cámara en vivo: guía táctica ligera sin tapar la silueta real del jugador
       ctx.fillStyle = wallActive ? 'rgba(235, 184, 61, 0.12)' : 'rgba(56, 189, 248, 0.08)';
       ctx.strokeStyle = wallActive ? 'rgba(235, 184, 61, 0.55)' : 'rgba(56, 189, 248, 0.45)';
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 6]);
       ctx.beginPath();
-      ctx.roundRect(engine.bodyX - 34, engine.bodyY - 68, 68, 136, 18);
+      ctx.roundRect(
+        engine.bodyX - g.torsoHalfW,
+        engine.bodyY - g.torsoHalfH + 4,
+        g.torsoHalfW * 2,
+        (g.torsoHalfH - 4) * 2,
+        18
+      );
       ctx.fill();
       ctx.stroke();
       ctx.setLineDash([]);
     } else {
-      // Sin cámara (demo): silueta atlética estilizada del portero
       ctx.fillStyle = wallActive ? 'rgba(235, 184, 61, 0.24)' : 'rgba(56, 189, 248, 0.2)';
       ctx.strokeStyle = wallActive ? 'rgba(235, 184, 61, 0.8)' : 'rgba(56, 189, 248, 0.72)';
       ctx.lineWidth = 3;
 
       ctx.beginPath();
-      ctx.roundRect(engine.bodyX - 36, engine.bodyY - 68, 72, 136, 20);
+      ctx.roundRect(
+        engine.bodyX - g.torsoHalfW,
+        engine.bodyY - g.torsoHalfH + 4,
+        g.torsoHalfW * 2,
+        (g.torsoHalfH - 4) * 2,
+        20
+      );
       ctx.fill();
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(engine.bodyX, engine.bodyY - 94, 21, 0, Math.PI * 2);
+      ctx.arc(engine.bodyX, engine.bodyY - g.torsoHalfH - 22, 20, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
@@ -711,9 +829,9 @@ export class KeeperRenderer {
       ctx.lineWidth = 12;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(engine.bodyX - 28, engine.bodyY - 48);
+      ctx.moveTo(engine.bodyX - g.torsoHalfW + 8, engine.bodyY - g.torsoHalfH + 22);
       ctx.lineTo(engine.leftGlove.x, engine.leftGlove.y);
-      ctx.moveTo(engine.bodyX + 28, engine.bodyY - 48);
+      ctx.moveTo(engine.bodyX + g.torsoHalfW - 8, engine.bodyY - g.torsoHalfH + 22);
       ctx.lineTo(engine.rightGlove.x, engine.rightGlove.y);
       ctx.stroke();
     }
@@ -746,7 +864,6 @@ export class KeeperRenderer {
     ctx.save();
     ctx.translate(glove.x, glove.y);
 
-    // Anillo fino de área de parada
     ctx.fillStyle = wallActive
       ? 'rgba(235, 184, 61, 0.2)'
       : isFlashing
@@ -777,8 +894,7 @@ export class KeeperRenderer {
         ctx.fill();
       }
     } else {
-      // Fallback vectorial limpio
-      const s = radius / 48;
+      const s = radius / 46;
       ctx.scale(flip * s, s);
       ctx.fillStyle = wallActive ? '#FEF3C7' : '#F8FAFC';
       ctx.strokeStyle = '#0F172A';
@@ -809,10 +925,14 @@ export class KeeperRenderer {
     ctx.restore();
   }
 
-  private drawShotBall(ctx: CanvasRenderingContext2D, shot: KeeperShot): void {
+  private drawShotBall(
+    ctx: CanvasRenderingContext2D,
+    shot: KeeperShot,
+    g: KeeperGoalSpec
+  ): void {
     if (shot.phase === 'flight') {
       const pClamp = Math.max(0, Math.min(1, shot.progress));
-      const groundY = PENALTY_ORIGIN_Y + (GOAL_BOTTOM - PENALTY_ORIGIN_Y) * pClamp;
+      const groundY = PENALTY_ORIGIN_Y + (g.bottom - PENALTY_ORIGIN_Y) * pClamp;
       ctx.save();
       ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
       ctx.beginPath();
@@ -838,7 +958,6 @@ export class KeeperRenderer {
     ctx.save();
     ctx.translate(shot.x, shot.y);
 
-    // Aura de potencia / dorado detrás del balón
     if (shot.kind === 'golden' || shot.kind === 'power') {
       const auraColor =
         shot.kind === 'golden' ? 'rgba(235, 184, 61, 0.48)' : 'rgba(255, 82, 27, 0.48)';

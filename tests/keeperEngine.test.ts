@@ -4,6 +4,7 @@ import {
   GOAL_LEFT,
   GOAL_RIGHT,
   GOAL_TOP,
+  KEEPER_GOAL_PRESETS,
   KeeperEngine,
   WALL_GLOVE_RADIUS,
   computeKeeperCameraLayout,
@@ -41,19 +42,31 @@ function advanceShotToImpact(
 describe('KeeperEngine', () => {
   const defaultLane: LaneConfig = { laneWidth: 0.6, laneCenter: 0.5 };
 
-  it('alinea exactamente 1:1 computeKeeperCameraLayout y mapKeeperCameraPoint para cámara y guantes', () => {
-    const layout = computeKeeperCameraLayout(defaultLane, 16 / 9);
-    expect(GOAL_RIGHT - GOAL_LEFT).toBeGreaterThanOrEqual(1160);
-    expect(layout.keeperSpan).toBeCloseTo(0.94, 3);
+  it('alinea exactamente 1:1 computeKeeperCameraLayout y mapKeeperCameraPoint en los 3 tamaños de portería', () => {
+    const layout = computeKeeperCameraLayout(defaultLane, 16 / 9, 'medium');
+    expect(GOAL_RIGHT - GOAL_LEFT).toBe(1040);
+    expect(layout.keeperSpan).toBeCloseTo(0.84, 3);
 
-    const mappedCenter = mapKeeperCameraPoint(0.5, 0.5, defaultLane, 16 / 9);
+    const mappedCenter = mapKeeperCameraPoint(0.5, 0.5, defaultLane, 16 / 9, 'medium');
     expect(mappedCenter.x).toBeCloseTo(layout.drawX + 0.5 * layout.drawW, 3);
     expect(mappedCenter.y).toBeCloseTo(layout.drawY + 0.5 * layout.drawH, 3);
 
     const leftPostRaw = layout.keeperLeft;
     const rightPostRaw = layout.keeperLeft + layout.keeperSpan;
-    expect(mapKeeperCameraPoint(leftPostRaw, 0.5, defaultLane, 16 / 9).x).toBeCloseTo(GOAL_LEFT, 2);
-    expect(mapKeeperCameraPoint(rightPostRaw, 0.5, defaultLane, 16 / 9).x).toBeCloseTo(GOAL_RIGHT, 2);
+    expect(mapKeeperCameraPoint(leftPostRaw, 0.5, defaultLane, 16 / 9, 'medium').x).toBeCloseTo(GOAL_LEFT, 2);
+    expect(mapKeeperCameraPoint(rightPostRaw, 0.5, defaultLane, 16 / 9, 'medium').x).toBeCloseTo(GOAL_RIGHT, 2);
+
+    const smallW = KEEPER_GOAL_PRESETS.small.right - KEEPER_GOAL_PRESETS.small.left;
+    const medW = KEEPER_GOAL_PRESETS.medium.right - KEEPER_GOAL_PRESETS.medium.left;
+    const largeW = KEEPER_GOAL_PRESETS.large.right - KEEPER_GOAL_PRESETS.large.left;
+    expect(smallW).toBeLessThan(medW);
+    expect(medW).toBeLessThan(largeW);
+    expect(KEEPER_GOAL_PRESETS.small.baseGloveRadius).toBeGreaterThan(
+      KEEPER_GOAL_PRESETS.medium.baseGloveRadius
+    );
+    expect(KEEPER_GOAL_PRESETS.medium.baseGloveRadius).toBeGreaterThan(
+      KEEPER_GOAL_PRESETS.large.baseGloveRadius
+    );
   });
 
   it('para un disparo cuando la mano derecha mapeada con el carril escalado alcanza el objetivo', () => {

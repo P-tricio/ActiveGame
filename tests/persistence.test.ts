@@ -64,15 +64,17 @@ describe('daily activity persistence', () => {
     expect(afterGap.sessionsCount).toBe(1);
   });
 
-  it('persiste ballSpeedScale y runJumpSpeedScale de forma independiente', () => {
+  it('persiste ballSpeedScale, runJumpSpeedScale y keeperGoalSize de forma independiente', () => {
     const s = loadSettings();
     s.ballSpeedScale = 1.3;
     s.runJumpSpeedScale = 0.8;
+    s.keeperGoalSize = 'large';
     saveSettings(s);
 
     const reloaded = loadSettings();
     expect(reloaded.ballSpeedScale).toBeCloseTo(1.3, 3);
     expect(reloaded.runJumpSpeedScale).toBeCloseTo(0.8, 3);
+    expect(reloaded.keeperGoalSize).toBe('large');
   });
 
   it('persiste duraciones extendidas (5, 10, 30 min) y récords por modo/duración', () => {

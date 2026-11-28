@@ -1,6 +1,7 @@
 import type {
   FloatingText,
   GameDurationSec,
+  KeeperGoalSize,
   KeeperSessionStats,
   LaneConfig,
   Particle,
@@ -8,15 +9,75 @@ import type {
 } from '../types';
 import { COLORS, LOGICAL_WIDTH } from './constants';
 
-export const GOAL_LEFT = 56;
-export const GOAL_RIGHT = 1224;
-export const GOAL_TOP = 92;
-export const GOAL_BOTTOM = 678;
+export interface KeeperGoalSpec {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  baseGloveRadius: number;
+  wallGloveRadius: number;
+  torsoHalfW: number;
+  torsoHalfH: number;
+  minSpan: number;
+  maxSpan: number;
+  spanMult: number;
+}
+
+export const KEEPER_GOAL_PRESETS: Record<KeeperGoalSize, KeeperGoalSpec> = {
+  small: {
+    left: 220,
+    right: 1060,
+    top: 152,
+    bottom: 612,
+    baseGloveRadius: 54,
+    wallGloveRadius: 78,
+    torsoHalfW: 40,
+    torsoHalfH: 78,
+    minSpan: 0.65,
+    maxSpan: 0.9,
+    spanMult: 1.15
+  },
+  medium: {
+    left: 120,
+    right: 1160,
+    top: 112,
+    bottom: 648,
+    baseGloveRadius: 46,
+    wallGloveRadius: 70,
+    torsoHalfW: 36,
+    torsoHalfH: 72,
+    minSpan: 0.84,
+    maxSpan: 0.96,
+    spanMult: 1.4
+  },
+  large: {
+    left: 32,
+    right: 1248,
+    top: 82,
+    bottom: 688,
+    baseGloveRadius: 40,
+    wallGloveRadius: 64,
+    torsoHalfW: 32,
+    torsoHalfH: 66,
+    minSpan: 0.98,
+    maxSpan: 1.0,
+    spanMult: 1.65
+  }
+};
+
+export function getKeeperGoalSpec(size: KeeperGoalSize = 'medium'): KeeperGoalSpec {
+  return KEEPER_GOAL_PRESETS[size] ?? KEEPER_GOAL_PRESETS.medium;
+}
+
+export const GOAL_LEFT = KEEPER_GOAL_PRESETS.medium.left;
+export const GOAL_RIGHT = KEEPER_GOAL_PRESETS.medium.right;
+export const GOAL_TOP = KEEPER_GOAL_PRESETS.medium.top;
+export const GOAL_BOTTOM = KEEPER_GOAL_PRESETS.medium.bottom;
 export const PENALTY_ORIGIN_X = 640;
 export const PENALTY_ORIGIN_Y = 398;
 
-export const BASE_GLOVE_RADIUS = 48;
-export const WALL_GLOVE_RADIUS = 72;
+export const BASE_GLOVE_RADIUS = KEEPER_GOAL_PRESETS.medium.baseGloveRadius;
+export const WALL_GLOVE_RADIUS = KEEPER_GOAL_PRESETS.medium.wallGloveRadius;
 export const WALL_MODE_STREAK = 5;
 export const WALL_MODE_DURATION_SEC = 7.0;
 
@@ -82,6 +143,7 @@ export interface KeeperShot {
   spinAngle: number;
   deflectVx: number;
   deflectVy: number;
+  approachSide: -1 | 1;
   trail: Array<{ x: number; y: number; r: number }>;
 }
 
@@ -93,38 +155,53 @@ export interface KeeperCallbacks {
   onCountdownTick?: (sec: number) => void;
 }
 
-const SHOT_ZONES: Array<{ zone: KeeperShotZone; x: number; y: number; isTop: boolean; arc: number }> = [
-  { zone: 'top_left', x: GOAL_LEFT + 82, y: GOAL_TOP + 76, isTop: true, arc: 86 },
-  { zone: 'top_right', x: GOAL_RIGHT - 82, y: GOAL_TOP + 76, isTop: true, arc: 86 },
-  { zone: 'mid_left', x: GOAL_LEFT + 115, y: (GOAL_TOP + GOAL_BOTTOM) * 0.5 - 10, isTop: false, arc: 52 },
-  { zone: 'mid_right', x: GOAL_RIGHT - 115, y: (GOAL_TOP + GOAL_BOTTOM) * 0.5 - 10, isTop: false, arc: 52 },
-  { zone: 'low_left', x: GOAL_LEFT + 110, y: GOAL_BOTTOM - 68, isTop: false, arc: 24 },
-  { zone: 'low_right', x: GOAL_RIGHT - 110, y: GOAL_BOTTOM - 68, isTop: false, arc: 24 },
-  { zone: 'center_high', x: PENALTY_ORIGIN_X, y: GOAL_TOP + 92, isTop: true, arc: 76 },
-  { zone: 'center_low', x: PENALTY_ORIGIN_X, y: GOAL_BOTTOM - 78, isTop: false, arc: 26 }
-];
+function getShotZones(g: KeeperGoalSpec): Array<{
+  zone: KeeperShotZone;
+  x: number;
+  y: number;
+  isTop: boolean;
+  arc: number;
+}> {
+  const insetX = Math.round((g.right - g.left) * 0.085);
+  const midInsetX = Math.round((g.right - g.left) * 0.11);
+  const topY = g.top + 74;
+  const midY = (g.top + g.bottom) * 0.5 - 8;
+  const lowY = g.bottom - 66;
+  return [
+    { zone: 'top_left', x: g.left + insetX, y: topY, isTop: true, arc: 86 },
+    { zone: 'top_right', x: g.right - insetX, y: topY, isTop: true, arc: 86 },
+    { zone: 'mid_left', x: g.left + midInsetX, y: midY, isTop: false, arc: 52 },
+    { zone: 'mid_right', x: g.right - midInsetX, y: midY, isTop: false, arc: 52 },
+    { zone: 'low_left', x: g.left + midInsetX, y: lowY, isTop: false, arc: 24 },
+    { zone: 'low_right', x: g.right - midInsetX, y: lowY, isTop: false, arc: 24 },
+    { zone: 'center_high', x: PENALTY_ORIGIN_X, y: g.top + 88, isTop: true, arc: 76 },
+    { zone: 'center_low', x: PENALTY_ORIGIN_X, y: g.bottom - 74, isTop: false, arc: 26 }
+  ];
+}
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
 /**
- * Calcula el rectángulo de cámara escalado para que la portería amplia cubra casi
- * todo el encuadre y el jugador deba desplazarse hasta los extremos reales.
+ * Calcula el rectángulo de cámara escalado para que la portería del tamaño elegido
+ * mantenga una correspondencia 1:1 exacta con los movimientos de manos y cuerpo.
  */
 export function computeKeeperCameraLayout(
   lane: LaneConfig,
-  videoAspect = 16 / 9
+  videoAspect = 16 / 9,
+  goalSize: KeeperGoalSize = 'medium'
 ): KeeperCameraLayout {
+  const g = getKeeperGoalSpec(goalSize);
   const safeAspect = clamp(videoAspect || 16 / 9, 0.5, 2.5);
-  const keeperSpan = clamp(lane.laneWidth * 1.55, 0.94, 1.0);
+  const keeperSpan = clamp(lane.laneWidth * g.spanMult, g.minSpan, g.maxSpan);
   const keeperLeft = clamp(lane.laneCenter - keeperSpan * 0.5, 0, 1 - keeperSpan);
-  const goalW = GOAL_RIGHT - GOAL_LEFT;
-  const goalH = GOAL_BOTTOM - GOAL_TOP;
+  const goalW = g.right - g.left;
+  const goalH = g.bottom - g.top;
   const drawW = goalW / keeperSpan;
   const drawH = Math.min(drawW / safeAspect, goalH * 1.42);
-  const drawX = GOAL_LEFT - keeperLeft * drawW;
-  const drawY = GOAL_TOP - (drawH - goalH) * 0.46;
+  const drawX = g.left - keeperLeft * drawW;
+  const drawY = g.top - (drawH - goalH) * 0.46;
   return { drawX, drawY, drawW, drawH, keeperSpan, keeperLeft };
 }
 
@@ -135,9 +212,10 @@ export function mapKeeperCameraPoint(
   rawMirroredX: number,
   rawY: number,
   lane: LaneConfig,
-  videoAspect = 16 / 9
+  videoAspect = 16 / 9,
+  goalSize: KeeperGoalSize = 'medium'
 ): { x: number; y: number } {
-  const layout = computeKeeperCameraLayout(lane, videoAspect);
+  const layout = computeKeeperCameraLayout(lane, videoAspect, goalSize);
   return {
     x: layout.drawX + clamp(rawMirroredX, 0, 1) * layout.drawW,
     y: layout.drawY + clamp(rawY, 0, 1) * layout.drawH
@@ -165,6 +243,7 @@ export class KeeperEngine {
   durationSec: GameDurationSec = 60;
   remainingTime = 60;
   speedScale = 1.0;
+  goalSize: KeeperGoalSize = 'medium';
 
   score = 0;
   saves = 0;
@@ -205,13 +284,38 @@ export class KeeperEngine {
     this.callbacks = callbacks;
   }
 
-  getActiveGloveRadius(): number {
-    return this.wallModeTimer > 0 ? WALL_GLOVE_RADIUS : BASE_GLOVE_RADIUS;
+  getGoalSpec(): KeeperGoalSpec {
+    return getKeeperGoalSpec(this.goalSize);
   }
 
-  startNewGame(durationSec: GameDurationSec, speedScale = 1.0): void {
+  setGoalSize(size: KeeperGoalSize): void {
+    this.goalSize = size;
+    const g = this.getGoalSpec();
+    this.bodyX = clamp(this.bodyX, g.left + 28, g.right - 28);
+    this.bodyTargetX = clamp(this.bodyTargetX, g.left + 28, g.right - 28);
+    this.leftGlove.x = clamp(this.leftGlove.x, g.left - 18, g.right + 18);
+    this.leftGlove.targetX = clamp(this.leftGlove.targetX, g.left - 18, g.right + 18);
+    this.leftGlove.y = clamp(this.leftGlove.y, g.top + 16, g.bottom - 16);
+    this.leftGlove.targetY = clamp(this.leftGlove.targetY, g.top + 16, g.bottom - 16);
+    this.rightGlove.x = clamp(this.rightGlove.x, g.left - 18, g.right + 18);
+    this.rightGlove.targetX = clamp(this.rightGlove.targetX, g.left - 18, g.right + 18);
+    this.rightGlove.y = clamp(this.rightGlove.y, g.top + 16, g.bottom - 16);
+    this.rightGlove.targetY = clamp(this.rightGlove.targetY, g.top + 16, g.bottom - 16);
+  }
+
+  getActiveGloveRadius(): number {
+    const g = this.getGoalSpec();
+    return this.wallModeTimer > 0 ? g.wallGloveRadius : g.baseGloveRadius;
+  }
+
+  startNewGame(
+    durationSec: GameDurationSec,
+    speedScale = 1.0,
+    goalSize: KeeperGoalSize = this.goalSize
+  ): void {
     this.durationSec = durationSec;
     this.remainingTime = durationSec;
+    this.goalSize = goalSize;
     this.setSpeedScale(speedScale);
 
     this.score = 0;
@@ -259,8 +363,15 @@ export class KeeperEngine {
     dtSec: number,
     videoAspect = 16 / 9
   ): void {
-    const bodyMapped = mapKeeperCameraPoint(sample.rawMirroredX, 0.52, lane, videoAspect);
-    this.bodyTargetX = clamp(bodyMapped.x, GOAL_LEFT + 28, GOAL_RIGHT - 28);
+    const g = this.getGoalSpec();
+    const bodyMapped = mapKeeperCameraPoint(
+      sample.rawMirroredX,
+      0.52,
+      lane,
+      videoAspect,
+      this.goalSize
+    );
+    this.bodyTargetX = clamp(bodyMapped.x, g.left + 28, g.right - 28);
 
     let yOffset = 0;
     if (sample.hipDropDelta > 0.03) {
@@ -270,7 +381,8 @@ export class KeeperEngine {
       yOffset -= clamp((-sample.verticalDelta - 0.025) * 1800, 0, 130);
     }
     this.bodyDropOffset = yOffset;
-    this.bodyTargetY = clamp(442 + yOffset, 305, 595);
+    const baseBodyY = (g.top + g.bottom) * 0.56;
+    this.bodyTargetY = clamp(baseBodyY + yOffset, g.top + 160, g.bottom - 52);
 
     const mapWrist = (
       pt: { x: number; y: number } | null,
@@ -278,17 +390,17 @@ export class KeeperEngine {
       restOffsetX: number
     ) => {
       if (pt) {
-        const mapped = mapKeeperCameraPoint(pt.x, pt.y, lane, videoAspect);
-        glove.targetX = clamp(mapped.x, GOAL_LEFT - 18, GOAL_RIGHT + 18);
-        glove.targetY = clamp(mapped.y, GOAL_TOP + 16, GOAL_BOTTOM - 16);
+        const mapped = mapKeeperCameraPoint(pt.x, pt.y, lane, videoAspect, this.goalSize);
+        glove.targetX = clamp(mapped.x, g.left - 18, g.right + 18);
+        glove.targetY = clamp(mapped.y, g.top + 16, g.bottom - 16);
         glove.tracked = true;
         glove.lostTimer = 0;
       } else {
         glove.lostTimer += dtSec;
         if (glove.lostTimer > 0.35) {
           glove.tracked = false;
-          glove.targetX = clamp(this.bodyTargetX + restOffsetX, GOAL_LEFT + 20, GOAL_RIGHT - 20);
-          glove.targetY = clamp(this.bodyTargetY - 12, GOAL_TOP + 22, GOAL_BOTTOM - 22);
+          glove.targetX = clamp(this.bodyTargetX + restOffsetX, g.left + 20, g.right - 20);
+          glove.targetY = clamp(this.bodyTargetY - 12, g.top + 22, g.bottom - 22);
         }
       }
     };
@@ -300,25 +412,27 @@ export class KeeperEngine {
   }
 
   updateFromDemoPointer(normX: number, normY: number, dtSec: number): void {
-    const px = clamp(GOAL_LEFT + clamp(normX, 0, 1) * (GOAL_RIGHT - GOAL_LEFT), GOAL_LEFT, GOAL_RIGHT);
+    const g = this.getGoalSpec();
+    const px = clamp(g.left + clamp(normX, 0, 1) * (g.right - g.left), g.left, g.right);
     const py = clamp(
-      GOAL_TOP + 24 + clamp(normY, 0, 1) * (GOAL_BOTTOM - GOAL_TOP - 48),
-      GOAL_TOP + 24,
-      GOAL_BOTTOM - 24
+      g.top + 24 + clamp(normY, 0, 1) * (g.bottom - g.top - 48),
+      g.top + 24,
+      g.bottom - 24
     );
 
+    const midY = (g.top + g.bottom) * 0.54;
     this.bodyTargetX = this.bodyTargetX * 0.72 + px * 0.28;
-    this.bodyTargetY = clamp(430 + (py - 410) * 0.32, 330, 540);
-    this.bodyDropOffset = this.bodyTargetY - 430;
+    this.bodyTargetY = clamp(midY + (py - midY) * 0.32, g.top + 160, g.bottom - 52);
+    this.bodyDropOffset = this.bodyTargetY - midY;
 
     this.leftGlove.tracked = true;
     this.leftGlove.lostTimer = 0;
-    this.leftGlove.targetX = clamp(px - 42, GOAL_LEFT - 18, GOAL_RIGHT + 18);
+    this.leftGlove.targetX = clamp(px - 40, g.left - 18, g.right + 18);
     this.leftGlove.targetY = py;
 
     this.rightGlove.tracked = true;
     this.rightGlove.lostTimer = 0;
-    this.rightGlove.targetX = clamp(px + 42, GOAL_LEFT - 18, GOAL_RIGHT + 18);
+    this.rightGlove.targetX = clamp(px + 40, g.left - 18, g.right + 18);
     this.rightGlove.targetY = py;
 
     this.smoothPoseTargets(dtSec);
@@ -380,13 +494,15 @@ export class KeeperEngine {
   }
 
   private spawnNextShot(): void {
+    const g = this.getGoalSpec();
+    const zones = getShotZones(g);
     const id = this.nextShotId++;
-    let zoneIdx = Math.floor(Math.random() * SHOT_ZONES.length);
+    let zoneIdx = Math.floor(Math.random() * zones.length);
     if (zoneIdx === this.lastZoneIndex) {
-      zoneIdx = (zoneIdx + 1 + Math.floor(Math.random() * (SHOT_ZONES.length - 1))) % SHOT_ZONES.length;
+      zoneIdx = (zoneIdx + 1 + Math.floor(Math.random() * (zones.length - 1))) % zones.length;
     }
     this.lastZoneIndex = zoneIdx;
-    const preset = SHOT_ZONES[zoneIdx];
+    const preset = zones[zoneIdx];
 
     const roll = Math.random();
     let kind: KeeperShotKind = 'normal';
@@ -396,18 +512,19 @@ export class KeeperEngine {
       else if (roll < 0.68) kind = 'curve';
     }
 
-    const jitterX = (Math.random() - 0.5) * 34;
-    const jitterY = (Math.random() - 0.5) * 26;
-    const targetX = clamp(preset.x + jitterX, GOAL_LEFT + 76, GOAL_RIGHT - 76);
-    const targetY = clamp(preset.y + jitterY, GOAL_TOP + 68, GOAL_BOTTOM - 56);
+    const jitterX = (Math.random() - 0.5) * 32;
+    const jitterY = (Math.random() - 0.5) * 24;
+    const targetX = clamp(preset.x + jitterX, g.left + 68, g.right - 68);
+    const targetY = clamp(preset.y + jitterY, g.top + 62, g.bottom - 52);
 
     const windupBase =
-      kind === 'power' ? 0.62 : kind === 'golden' ? 0.66 : kind === 'curve' ? 0.76 : 0.70;
+      kind === 'power' ? 0.68 : kind === 'golden' ? 0.72 : kind === 'curve' ? 0.80 : 0.74;
     const flightBase =
       kind === 'power' ? 0.68 : kind === 'golden' ? 0.76 : kind === 'curve' ? 0.94 : 0.86;
 
     const curveSign = targetX >= PENALTY_ORIGIN_X ? -1 : 1;
     const curvePx = kind === 'curve' ? curveSign * (95 + Math.random() * 45) : 0;
+    const approachSide: -1 | 1 = targetX >= PENALTY_ORIGIN_X ? -1 : 1;
 
     this.activeShot = {
       id,
@@ -415,7 +532,7 @@ export class KeeperEngine {
       zone: preset.zone,
       phase: 'windup',
       phaseTimer: 0,
-      windupDuration: clamp(windupBase / this.speedScale, 0.42, 1.1),
+      windupDuration: clamp(windupBase / this.speedScale, 0.48, 1.15),
       flightDuration: clamp(flightBase / this.speedScale, 0.46, 1.35),
       progress: 0,
       originX: PENALTY_ORIGIN_X,
@@ -430,6 +547,7 @@ export class KeeperEngine {
       spinAngle: 0,
       deflectVx: 0,
       deflectVy: 0,
+      approachSide,
       trail: []
     };
   }
@@ -447,6 +565,7 @@ export class KeeperEngine {
         shot.phaseTimer = 0;
         shot.progress = 0;
         this.strikerKickPose = 1;
+        this.spawnBurst(PENALTY_ORIGIN_X, PENALTY_ORIGIN_Y + 8, '#A7F3D0', 7);
         this.callbacks.onKick?.(shot.kind);
       }
       return;
@@ -508,6 +627,7 @@ export class KeeperEngine {
   private checkSaveCollision(
     shot: KeeperShot
   ): { source: 'left_glove' | 'right_glove' | 'torso'; cx: number; cy: number } | null {
+    const g = this.getGoalSpec();
     const gloveR = this.getActiveGloveRadius();
     const reach = gloveR + shot.radius * 0.72;
 
@@ -518,8 +638,8 @@ export class KeeperEngine {
       return { source: 'right_glove', cx: this.rightGlove.x, cy: this.rightGlove.y };
     }
     if (
-      Math.abs(shot.x - this.bodyX) <= 36 + shot.radius * 0.55 &&
-      Math.abs(shot.y - this.bodyY) <= 72 + shot.radius * 0.55
+      Math.abs(shot.x - this.bodyX) <= g.torsoHalfW + shot.radius * 0.55 &&
+      Math.abs(shot.y - this.bodyY) <= g.torsoHalfH + shot.radius * 0.55
     ) {
       return { source: 'torso', cx: this.bodyX, cy: this.bodyY };
     }
@@ -565,6 +685,7 @@ export class KeeperEngine {
     const points = Math.round(basePts * comboMult * cornerMult);
     this.score += points;
 
+    const g = this.getGoalSpec();
     if (this.wallModeTimer <= 0) {
       this.wallCharge += 1;
       if (this.wallCharge >= WALL_MODE_STREAK) {
@@ -572,7 +693,7 @@ export class KeeperEngine {
         this.wallModeTimer = WALL_MODE_DURATION_SEC;
         this.wallModesTriggered += 1;
         this.callbacks.onWallMode?.();
-        this.spawnFloatingText(PENALTY_ORIGIN_X, GOAL_TOP + 54, '¡MODO MURO ACTIVADO!', COLORS.edgeGold);
+        this.spawnFloatingText(PENALTY_ORIGIN_X, g.top + 54, '¡MODO MURO ACTIVADO!', COLORS.edgeGold);
       }
     }
 
@@ -593,7 +714,7 @@ export class KeeperEngine {
         : isTopCorner
           ? COLORS.cyan
           : COLORS.emerald;
-    this.spawnFloatingText(shot.x, clamp(shot.y - 34, GOAL_TOP + 24, GOAL_BOTTOM - 20), label, color);
+    this.spawnFloatingText(shot.x, clamp(shot.y - 34, g.top + 24, g.bottom - 20), label, color);
     this.spawnBurst(
       shot.x,
       shot.y,
@@ -613,6 +734,7 @@ export class KeeperEngine {
   }
 
   private resolveGoal(shot: KeeperShot): void {
+    const g = this.getGoalSpec();
     shot.phase = 'goal';
     shot.phaseTimer = 0;
     this.goalsConceded += 1;
@@ -624,7 +746,7 @@ export class KeeperEngine {
 
     this.spawnFloatingText(
       shot.x,
-      clamp(shot.y - 30, GOAL_TOP + 30, GOAL_BOTTOM - 30),
+      clamp(shot.y - 30, g.top + 30, g.bottom - 30),
       '¡GOL!',
       COLORS.danger
     );

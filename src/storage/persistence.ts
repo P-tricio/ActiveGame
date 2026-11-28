@@ -3,7 +3,8 @@ import {
   type DailyActivity,
   type GameDurationSec,
   type GameModeId,
-  type GameSettings
+  type GameSettings,
+  type KeeperGoalSize
 } from '../types';
 
 const STORAGE_KEY = 'activegame.settings.v1';
@@ -17,6 +18,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   tetrisSpeedScale: 1.0,
   pongSpeedScale: 1.0,
   keeperSpeedScale: 1.0,
+  keeperGoalSize: 'medium',
   cameraOpacity: 0.55,
   durationSec: 60,
   gameMode: 'arkanoid',
@@ -117,6 +119,10 @@ export function loadSettings(): GameSettings {
         typeof parsed.keeperSpeedScale === 'number'
           ? clamp(parsed.keeperSpeedScale, 0.6, 1.5)
           : DEFAULT_SETTINGS.keeperSpeedScale,
+      keeperGoalSize:
+        parsed.keeperGoalSize === 'small' || parsed.keeperGoalSize === 'large'
+          ? (parsed.keeperGoalSize as KeeperGoalSize)
+          : 'medium',
       cameraOpacity:
         typeof parsed.cameraOpacity === 'number'
           ? clamp(parsed.cameraOpacity, 0, 1)

@@ -31,6 +31,7 @@ import type {
   GameModeId,
   GamePhase,
   GameSettings,
+  LaneConfig,
   PongRole,
   TrackingSample
 } from '../types';
@@ -65,6 +66,7 @@ export class AppController {
   private readonly pongRenderer: PongRenderer;
 
   private readonly videoEl = getEl<HTMLVideoElement>('camera-video');
+  private readonly tvRemoteVideoEl = getEl<HTMLVideoElement>('tv-remote-video');
   private readonly gameCanvas = getEl<HTMLCanvasElement>('game-canvas');
   private readonly calibrationCanvas = getEl<HTMLCanvasElement>('calibration-canvas');
   private readonly calibrateCanvas = getEl<HTMLCanvasElement>('calibrate-canvas');
@@ -240,6 +242,7 @@ export class AppController {
   private rafId = 0;
   private lastFrameMs = 0;
   private cameraReady = false;
+  private tvRemoteVideoReady = false;
   private cameraInitPromise: Promise<boolean> | null = null;
   private lastCameraError: string | null = null;
   private ignoreOrientation = false;
@@ -392,6 +395,17 @@ export class AppController {
   }
 
   private bindEvents(): void {
+    const markTvVideoReady = () => {
+      this.tvRemoteVideoReady =
+        Boolean(this.tvRemoteVideoEl.srcObject) && this.tvRemoteVideoEl.videoWidth > 0;
+    };
+    this.tvRemoteVideoEl.addEventListener('loadeddata', markTvVideoReady);
+    this.tvRemoteVideoEl.addEventListener('playing', markTvVideoReady);
+    this.tvRemoteVideoEl.addEventListener('resize', markTvVideoReady);
+    this.tvRemoteVideoEl.addEventListener('emptied', () => {
+      this.tvRemoteVideoReady = false;
+    });
+
     const setMode = (mode: GameModeId) => {
       this.settings.gameMode = mode;
       saveSettings(this.settings);
@@ -1057,7 +1071,8 @@ export class AppController {
         onSlotsChange: () => {
           this.syncTvHostUi();
           this.broadcastCurrentTvState();
-        }
+        },
+        onRemoteVideoStream: (stream) => this.setTvRemoteVideoStream(stream)
       });
       this.tvHost = host;
       const code = await host.createTvRoom();
@@ -1083,9 +1098,43 @@ export class AppController {
     }
   }
 
+  private setTvRemoteVideoStream(stream: MediaStream | null): void {
+    this.tvRemoteVideoReady = false;
+    if (!stream) {
+      this.tvRemoteVideoEl.srcObject = null;
+      return;
+    }
+    this.tvRemoteVideoEl.srcObject = stream;
+    void this.tvRemoteVideoEl.play().catch(() => undefined);
+  }
+
+  private getActiveVideoSource(): {
+    video: HTMLVideoElement | null;
+    ready: boolean;
+    lane: LaneConfig;
+  } {
+    if (this.tvHost) {
+      const ready =
+        this.tvRemoteVideoReady &&
+        this.tvRemoteVideoEl.readyState >= 2 &&
+        this.tvRemoteVideoEl.videoWidth > 0;
+      return {
+        video: ready ? this.tvRemoteVideoEl : null,
+        ready,
+        lane: this.tvHost.getSlotLaneConfig('p1')
+      };
+    }
+    return {
+      video: this.videoEl,
+      ready: this.cameraReady,
+      lane: this.tracker.getLaneConfig()
+    };
+  }
+
   private closeTvHostSession(): void {
     this.tvHost?.close();
     this.tvHost = null;
+    this.setTvRemoteVideoStream(null);
     this.syncTvHostUi();
   }
 
@@ -1242,7 +1291,11 @@ export class AppController {
         }
       });
       this.phoneSensor = sensor;
-      const slot = await sensor.joinTvRoom(code, this.cameraReady);
+      const initialStream =
+        this.cameraReady && this.videoEl.srcObject instanceof MediaStream
+          ? this.videoEl.srcObject
+          : null;
+      const slot = await sensor.joinTvRoom(code, this.cameraReady, initialStream);
       this.sensorSlotBadge.textContent = slot === 'p1' ? 'SENSOR J1' : 'SENSOR J2';
       this.sensorNetBadge.textContent = sensor.getTransportBadge();
 
@@ -1253,6 +1306,7 @@ export class AppController {
       }
 
       const camOk = await cameraPromise;
+      if (this.phoneSensor !== sensor) return;
       if (!camOk) {
         this.closePhoneSensor();
         this.sensorLoader.classList.add('hidden');
@@ -1261,6 +1315,9 @@ export class AppController {
         return;
       }
 
+      if (this.videoEl.srcObject instanceof MediaStream) {
+        sensor.setLocalVideoStream(this.videoEl.srcObject);
+      }
       sensor.setCameraReady(true);
       this.sensorTvStatus.textContent = `CONECTADO A SALA ${code}`;
       this.sensorTvStatus.className = 'step-pill pill-ok';
@@ -1919,7 +1976,8 @@ export class AppController {
             this.phoneSensor.getSlot(),
             this.sensorSeq,
             localSample,
-            this.sensorLatchedStep
+            this.sensorLatchedStep,
+            this.tracker.getLaneConfig()
           )
         );
         this.sensorLatchedStep = false;
@@ -1945,12 +2003,13 @@ export class AppController {
         } else {
           this.updateBadge('Sensor J1 conectado · Colócate frente al móvil', 'badge-neutral');
         }
+        const videoSrc = this.getActiveVideoSource();
         renderCalibrationPreview(
           this.calibrationCanvas,
-          null,
-          this.tracker.getLaneConfig(),
+          videoSrc.video,
+          videoSrc.lane,
           sample,
-          false
+          videoSrc.ready
         );
       } else {
         if (this.cameraReady) {
@@ -2125,12 +2184,13 @@ export class AppController {
         }
       }
 
+      const videoSrc = this.getActiveVideoSource();
       renderCalibrationPreview(
         this.countdownCanvas,
-        this.tvHost ? null : this.videoEl,
-        this.tracker.getLaneConfig(),
+        videoSrc.video,
+        videoSrc.lane,
         sample,
-        this.tvHost ? false : this.cameraReady
+        videoSrc.ready
       );
 
       if (gate.finished) {
@@ -2179,12 +2239,13 @@ export class AppController {
       return;
     }
 
+    const activeVideo = this.getActiveVideoSource();
     const cameraBg: CameraBackgroundOverlay | undefined =
-      this.activeControlMode === 'camera' && !this.tvHost
+      this.activeControlMode === 'camera' && activeVideo.ready && activeVideo.video
         ? {
-            video: this.videoEl,
-            cameraReady: this.cameraReady,
-            lane: this.tracker.getLaneConfig(),
+            video: activeVideo.video,
+            cameraReady: activeVideo.ready,
+            lane: activeVideo.lane,
             sample,
             opacity: this.settings.cameraOpacity
           }

@@ -70,4 +70,25 @@ describe('tvProtocol', () => {
     expect(empty.stepTriggered).toBe(false);
     expect(empty.overlayPoints.activeMid).toBeNull();
   });
+
+  it('preserva lw, lc y ay en muestras remotas para alinear el vídeo en TV', () => {
+    const sample = makeSample({
+      source: 'hips',
+      rawMirroredX: 0.42,
+      overlayPoints: {
+        ...createEmptyTrackingSample().overlayPoints,
+        activeMid: { x: 0.42, y: 0.63 }
+      }
+    });
+    const msg = encodeSensorSample('p1', 21, sample, false, {
+      laneWidth: 0.78,
+      laneCenter: 0.47
+    });
+    expect(msg.lw).toBeCloseTo(0.78, 3);
+    expect(msg.lc).toBeCloseTo(0.47, 3);
+    expect(msg.ay).toBeCloseTo(0.63, 3);
+
+    const decoded = decodeSensorSample(msg);
+    expect(decoded.overlayPoints.activeMid).toEqual({ x: 0.42, y: 0.63 });
+  });
 });

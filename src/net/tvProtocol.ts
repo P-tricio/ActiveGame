@@ -1,4 +1,4 @@
-import type { GameDurationSec, GameModeId, GamePhase, TrackingSample, TrackingSource } from '../types';
+import type { GameDurationSec, GameModeId, GamePhase, LaneConfig, TrackingSample, TrackingSource } from '../types';
 
 export type TvSlot = 'p1' | 'p2';
 
@@ -18,6 +18,9 @@ export interface SensorSampleMsg {
   ji: number;
   st: 0 | 1;
   ts: number;
+  lw?: number;
+  lc?: number;
+  ay?: number;
 }
 
 export interface SensorCommandMsg {
@@ -122,9 +125,10 @@ export function encodeSensorSample(
   slot: TvSlot,
   seq: number,
   sample: TrackingSample,
-  latchedStep = false
+  latchedStep = false,
+  lane?: LaneConfig
 ): SensorSampleMsg {
-  return {
+  const msg: SensorSampleMsg = {
     t: 'sp',
     slot,
     seq,
@@ -141,6 +145,14 @@ export function encodeSensorSample(
     st: sample.stepTriggered || latchedStep ? 1 : 0,
     ts: Math.round(sample.timestampMs)
   };
+  if (sample.overlayPoints.activeMid) {
+    msg.ay = round3(clamp(sample.overlayPoints.activeMid.y, 0, 1));
+  }
+  if (lane) {
+    msg.lw = round3(clamp(lane.laneWidth, 0.2, 1));
+    msg.lc = round3(clamp(lane.laneCenter, 0.05, 0.95));
+  }
+  return msg;
 }
 
 export function decodeSensorSample(msg: SensorSampleMsg): TrackingSample {
@@ -170,7 +182,13 @@ export function decodeSensorSample(msg: SensorSampleMsg): TrackingSample {
       rightWrist: null,
       leftKnee: null,
       rightKnee: null,
-      activeMid: source === 'lost' ? null : { x: clamp(msg.rx, 0, 1), y: 0.5 }
+      activeMid:
+        source === 'lost'
+          ? null
+          : {
+              x: clamp(msg.rx, 0, 1),
+              y: typeof msg.ay === 'number' ? clamp(msg.ay, 0, 1) : 0.5
+            }
     },
     timestampMs: msg.ts
   };

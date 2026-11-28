@@ -12,7 +12,7 @@ import {
   type Database,
   type Unsubscribe
 } from 'firebase/database';
-import type { TrackingSample } from '../types';
+import type { LaneConfig, TrackingSample } from '../types';
 import { getRealtimeDb } from './firebaseConfig';
 import { generateRoomCode, normalizeRoomCode, type TransportMode } from './protocol';
 import {
@@ -53,6 +53,7 @@ interface SlotPeerState {
   unsubs: Unsubscribe[];
   lastSeq: number;
   lastSample: TrackingSample;
+  laneConfig: LaneConfig;
   lastSampleAtMs: number;
   lastPingId: number;
 }
@@ -74,6 +75,7 @@ function createSlotState(slot: TvSlot): SlotPeerState {
     unsubs: [],
     lastSeq: 0,
     lastSample: createEmptyTrackingSample(),
+    laneConfig: { laneWidth: 0.6, laneCenter: 0.5 },
     lastSampleAtMs: 0,
     lastPingId: 0
   };
@@ -82,6 +84,7 @@ function createSlotState(slot: TvSlot): SlotPeerState {
 export interface TvHostCallbacks {
   onCommand?: (cmd: SensorCommandMsg) => void;
   onSlotsChange?: () => void;
+  onRemoteVideoStream?: (stream: MediaStream | null) => void;
 }
 
 export class TvHostSession {
@@ -134,6 +137,10 @@ export class TvHostSession {
       return createEmptyTrackingSample();
     }
     return s.lastSample;
+  }
+
+  getSlotLaneConfig(slot: TvSlot): LaneConfig {
+    return { ...this.slots[slot].laneConfig };
   }
 
   async createTvRoom(): Promise<string> {
@@ -257,12 +264,30 @@ export class TvHostSession {
       // Ignorar
     }
     this.slots[slot] = createSlotState(slot);
+    if (slot === 'p1') {
+      this.callbacks.onRemoteVideoStream?.(null);
+    }
   }
 
   private setupSlotPeer(db: Database, code: string, slot: TvSlot): void {
     const st = this.slots[slot];
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     st.pc = pc;
+
+    if (slot === 'p1') {
+      try {
+        if (typeof pc.addTransceiver === 'function') {
+          pc.addTransceiver('video', { direction: 'recvonly' });
+        }
+      } catch {
+        // Navegador sin soporte de transceptores de vídeo
+      }
+      pc.ontrack = (ev) => {
+        if (ev.track.kind !== 'video') return;
+        const stream = ev.streams[0] ?? new MediaStream([ev.track]);
+        this.callbacks.onRemoteVideoStream?.(stream);
+      };
+    }
 
     const rt = pc.createDataChannel('rt', { ordered: false, maxRetransmits: 0 });
     const ctl = pc.createDataChannel('ctl', { ordered: true });
@@ -306,6 +331,9 @@ export class TvHostSession {
         if (!this.closed && st.connected && st.mode === 'webrtc') {
           st.mode = 'rtdb';
           this.callbacks.onSlotsChange?.();
+        }
+        if (slot === 'p1' && pc.connectionState === 'failed') {
+          this.callbacks.onRemoteVideoStream?.(null);
         }
       }
     };
@@ -410,6 +438,9 @@ export class TvHostSession {
     if (msg.seq <= st.lastSeq) return;
     st.lastSeq = msg.seq;
     st.lastSample = decodeSensorSample(msg);
+    if (typeof msg.lw === 'number' && typeof msg.lc === 'number') {
+      st.laneConfig = { laneWidth: msg.lw, laneCenter: msg.lc };
+    }
     st.lastSampleAtMs = performance.now();
   }
 
@@ -465,6 +496,8 @@ export class PhoneSensorSession {
   private pc: RTCPeerConnection | null = null;
   private rtChannel: RTCDataChannel | null = null;
   private ctlChannel: RTCDataChannel | null = null;
+  private localVideoTrack: MediaStreamTrack | null = null;
+  private videoSender: RTCRtpSender | null = null;
   private unsubs: Unsubscribe[] = [];
   private pendingRemoteCandidates: RTCIceCandidateInit[] = [];
   private offerApplied = false;
@@ -500,13 +533,55 @@ export class PhoneSensorSession {
     void set(ref(this.db, `rooms/${this.roomCode}/slots/${this.slot}/cameraReady`), ready);
   }
 
+  setLocalVideoStream(stream: MediaStream | null): void {
+    const track = stream?.getVideoTracks()[0] ?? null;
+    this.localVideoTrack = track;
+    if (this.closed || this.slot !== 'p1' || !this.videoSender) return;
+    if (track && track.readyState === 'live') {
+      void this.attachVideoTrackToSender(this.videoSender, track);
+    } else {
+      void this.videoSender.replaceTrack(null).catch(() => undefined);
+    }
+  }
+
+  private async applyVideoEncodingCaps(sender: RTCRtpSender): Promise<void> {
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      params.encodings[0].maxBitrate = 300_000;
+      params.encodings[0].maxFramerate = 15;
+      params.encodings[0].scaleResolutionDownBy = 2;
+      await sender.setParameters(params);
+    } catch {
+      // Algunos dispositivos móviles ignoran o restringen parámetros parciales
+    }
+  }
+
+  private async attachVideoTrackToSender(
+    sender: RTCRtpSender,
+    track: MediaStreamTrack
+  ): Promise<void> {
+    try {
+      await sender.replaceTrack(track);
+      await this.applyVideoEncodingCaps(sender);
+    } catch {
+      // Continuar sin bloquear los canales de control a 60 Hz
+    }
+  }
+
   private setMode(next: TransportMode): void {
     if (this.mode === next) return;
     this.mode = next;
     this.callbacks.onStatusChange?.(next);
   }
 
-  async joinTvRoom(rawCode: string, cameraReady = false): Promise<TvSlot> {
+  async joinTvRoom(
+    rawCode: string,
+    cameraReady = false,
+    localStream: MediaStream | null = null
+  ): Promise<TvSlot> {
     const code = normalizeRoomCode(rawCode);
     if (code.length !== 4) {
       throw new Error('Código de sala TV inválido.');
@@ -514,6 +589,7 @@ export class PhoneSensorSession {
 
     this.close();
     this.closed = false;
+    this.localVideoTrack = localStream?.getVideoTracks()[0] ?? null;
     this.setMode('connecting');
 
     const db = getRealtimeDb();
@@ -625,6 +701,22 @@ export class PhoneSensorSession {
       if (offer && this.pc && !this.offerApplied && !this.pc.currentRemoteDescription) {
         this.offerApplied = true;
         await this.pc.setRemoteDescription(offer);
+        if (slot === 'p1' && typeof this.pc.getTransceivers === 'function') {
+          const videoTransceiver = this.pc
+            .getTransceivers()
+            .find((t) => t.receiver.track?.kind === 'video');
+          if (videoTransceiver) {
+            try {
+              videoTransceiver.direction = 'sendonly';
+            } catch {
+              // Ignorar si es de solo lectura
+            }
+            this.videoSender = videoTransceiver.sender;
+            if (this.localVideoTrack && this.localVideoTrack.readyState === 'live') {
+              await this.attachVideoTrackToSender(this.videoSender, this.localVideoTrack);
+            }
+          }
+        }
         for (const cand of this.pendingRemoteCandidates.splice(0)) {
           await this.pc.addIceCandidate(cand).catch(() => undefined);
         }
@@ -743,6 +835,8 @@ export class PhoneSensorSession {
     }
     this.rtChannel = null;
     this.ctlChannel = null;
+    this.videoSender = null;
+    this.localVideoTrack = null;
     this.pc = null;
     this.pendingRemoteCandidates = [];
     this.offerApplied = false;

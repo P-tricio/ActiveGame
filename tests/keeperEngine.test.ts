@@ -5,7 +5,9 @@ import {
   GOAL_RIGHT,
   GOAL_TOP,
   KeeperEngine,
-  WALL_GLOVE_RADIUS
+  WALL_GLOVE_RADIUS,
+  computeKeeperCameraLayout,
+  mapKeeperCameraPoint
 } from '../src/game/keeperEngine';
 import { createEmptyTrackingSample } from '../src/net/tvProtocol';
 import type { LaneConfig, TrackingSample } from '../src/types';
@@ -39,35 +41,50 @@ function advanceShotToImpact(
 describe('KeeperEngine', () => {
   const defaultLane: LaneConfig = { laneWidth: 0.6, laneCenter: 0.5 };
 
-  it('para un disparo cuando la mano derecha mapeada con el carril alcanza el objetivo', () => {
+  it('alinea exactamente 1:1 computeKeeperCameraLayout y mapKeeperCameraPoint para cámara y guantes', () => {
+    const layout = computeKeeperCameraLayout(defaultLane, 16 / 9);
+    expect(GOAL_RIGHT - GOAL_LEFT).toBeGreaterThanOrEqual(1160);
+    expect(layout.keeperSpan).toBeCloseTo(0.94, 3);
+
+    const mappedCenter = mapKeeperCameraPoint(0.5, 0.5, defaultLane, 16 / 9);
+    expect(mappedCenter.x).toBeCloseTo(layout.drawX + 0.5 * layout.drawW, 3);
+    expect(mappedCenter.y).toBeCloseTo(layout.drawY + 0.5 * layout.drawH, 3);
+
+    const leftPostRaw = layout.keeperLeft;
+    const rightPostRaw = layout.keeperLeft + layout.keeperSpan;
+    expect(mapKeeperCameraPoint(leftPostRaw, 0.5, defaultLane, 16 / 9).x).toBeCloseTo(GOAL_LEFT, 2);
+    expect(mapKeeperCameraPoint(rightPostRaw, 0.5, defaultLane, 16 / 9).x).toBeCloseTo(GOAL_RIGHT, 2);
+  });
+
+  it('para un disparo cuando la mano derecha mapeada con el carril escalado alcanza el objetivo', () => {
     const onSave = vi.fn();
     const engine = new KeeperEngine({ onSave });
     engine.startNewGame(60, 1.0);
 
-    // Esperar al primer disparo
     for (let i = 0; i < 40 && !engine.activeShot; i++) {
       engine.step(0.03);
     }
     expect(engine.activeShot).not.toBeNull();
 
+    const layout = computeKeeperCameraLayout(defaultLane, 16 / 9);
     advanceShotToImpact(engine, (tx, ty) => {
-      const normX = (tx - GOAL_LEFT) / (GOAL_RIGHT - GOAL_LEFT);
-      const rawX = defaultLane.laneCenter + (normX - 0.5) * defaultLane.laneWidth;
-      const rawY = 0.16 + ((ty - (GOAL_TOP + 22)) / (GOAL_BOTTOM - GOAL_TOP - 44)) * (0.8 - 0.16);
+      const rawX = (tx - layout.drawX) / layout.drawW;
+      const rawY = (ty - layout.drawY) / layout.drawH;
       const sample = makeKeeperSample({
-        normX,
+        rawMirroredX: rawX,
         overlayPoints: {
           ...createEmptyTrackingSample().overlayPoints,
           rightWrist: { x: rawX, y: rawY }
         }
       });
-      engine.updateFromSample(sample, defaultLane, 0.03);
+      engine.updateFromSample(sample, defaultLane, 0.03, 16 / 9);
     });
 
     expect(engine.saves).toBe(1);
     expect(engine.goalsConceded).toBe(0);
     expect(engine.combo).toBe(1);
     expect(engine.score).toBeGreaterThan(0);
+    expect(engine.impactRings.length).toBeGreaterThan(0);
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
@@ -80,23 +97,24 @@ describe('KeeperEngine', () => {
     }
     expect(engine.activeShot).not.toBeNull();
 
-    // Forzar objetivo a la altura del pecho en un lateral específico y alinear bodyX con normX
+    const layout = computeKeeperCameraLayout(defaultLane, 16 / 9);
     const shot = engine.activeShot!;
     shot.zone = 'center_low';
     shot.targetX = GOAL_LEFT + (GOAL_RIGHT - GOAL_LEFT) * 0.72;
-    shot.targetY = 440;
+    shot.targetY = 450;
     shot.curvePx = 0;
     shot.arcHeight = 20;
 
+    const neededRawX = (shot.targetX - layout.drawX) / layout.drawW;
     advanceShotToImpact(engine, () => {
-      const sample = makeKeeperSample({ normX: 0.72, hipDropDelta: 0.035 });
-      engine.updateFromSample(sample, defaultLane, 0.03);
+      const sample = makeKeeperSample({ rawMirroredX: neededRawX, hipDropDelta: 0.035 });
+      engine.updateFromSample(sample, defaultLane, 0.03, 16 / 9);
     });
 
     expect(engine.saves).toBe(1);
   });
 
-  it('encaja gol y reinicia la racha cuando el portero permanece alejado del balón', () => {
+  it('encaja gol en la esquina cuando el portero permanece quieto en el centro', () => {
     const onGoal = vi.fn();
     const engine = new KeeperEngine({ onGoal });
     engine.startNewGame(60, 1.0);
@@ -108,12 +126,12 @@ describe('KeeperEngine', () => {
     }
     const shot = engine.activeShot!;
     shot.zone = 'top_left';
-    shot.targetX = GOAL_LEFT + 95;
-    shot.targetY = GOAL_TOP + 80;
+    shot.targetX = GOAL_LEFT + 82;
+    shot.targetY = GOAL_TOP + 76;
     shot.curvePx = 0;
 
     advanceShotToImpact(engine, () => {
-      engine.updateFromSample(makeKeeperSample({ normX: 0.95 }), defaultLane, 0.03);
+      engine.updateFromSample(makeKeeperSample({ rawMirroredX: 0.5 }), defaultLane, 0.03, 16 / 9);
     });
 
     expect(engine.goalsConceded).toBe(1);
@@ -136,7 +154,6 @@ describe('KeeperEngine', () => {
         const ny = (ty - (GOAL_TOP + 24)) / (GOAL_BOTTOM - GOAL_TOP - 48);
         engine.updateFromDemoPointer(nx, ny, 0.03);
       });
-      // Esperar al fin del estado 'saved'
       for (let i = 0; i < 25 && engine.activeShot; i++) {
         engine.step(0.03);
       }

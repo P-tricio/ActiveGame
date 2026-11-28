@@ -7,6 +7,8 @@ const OUT_DIR = path.resolve('public/sprites');
 
 const MAX_DIM_BY_PREFIX = [
   ['runner-', 384],
+  ['keeper-striker', 384],
+  ['keeper-', 256],
   ['pillar', 384],
   ['low-barrier', 384],
   ['high-gate', 384],

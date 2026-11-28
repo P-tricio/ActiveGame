@@ -381,7 +381,7 @@ export class AppController {
       },
       onCountdownTick: () => this.sound.playCountdownBeep(false)
     });
-    this.keeperRenderer = new KeeperRenderer(this.gameCanvas);
+    this.keeperRenderer = new KeeperRenderer(this.gameCanvas, this.spriteAtlas);
     void this.spriteAtlas.preload();
 
     this.bindEvents();
@@ -2390,7 +2390,11 @@ export class AppController {
           if (moveDown) this.demoNormY = Math.min(1, this.demoNormY + 1.05 * dtSec);
           this.keeperEngine.updateFromDemoPointer(this.demoNormX, this.demoNormY, dtSec);
         } else {
-          this.keeperEngine.updateFromSample(sample, activeVideo.lane, dtSec);
+          const videoAspect =
+            activeVideo.video && activeVideo.video.videoHeight > 0
+              ? activeVideo.video.videoWidth / activeVideo.video.videoHeight
+              : 16 / 9;
+          this.keeperEngine.updateFromSample(sample, activeVideo.lane, dtSec, videoAspect);
         }
         finished = this.keeperEngine.step(dtSec);
       } else {

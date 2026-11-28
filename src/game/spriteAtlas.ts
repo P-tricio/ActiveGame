@@ -25,7 +25,10 @@ export type SpriteKey =
   | 'tetris-s'
   | 'tetris-z'
   | 'tetris-j'
-  | 'tetris-l';
+  | 'tetris-l'
+  | 'keeper-glove'
+  | 'keeper-ball'
+  | 'keeper-striker';
 
 const SPRITE_KEYS: readonly SpriteKey[] = [
   'runner-run-1',
@@ -54,7 +57,10 @@ const SPRITE_KEYS: readonly SpriteKey[] = [
   'tetris-s',
   'tetris-z',
   'tetris-j',
-  'tetris-l'
+  'tetris-l',
+  'keeper-glove',
+  'keeper-ball',
+  'keeper-striker'
 ];
 
 export class SpriteAtlas {

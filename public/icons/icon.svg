@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="48" fill="#070B14"/>
+  <rect x="32" y="32" width="448" height="448" rx="24" fill="#0C1426" stroke="#38BDF8" stroke-width="10"/>
+  <rect x="72" y="96" width="108" height="46" fill="#F59E0B"/>
+  <rect x="72" y="96" width="108" height="10" fill="#FDE68A"/>
+  <rect x="202" y="96" width="108" height="46" fill="#38BDF8"/>
+  <rect x="202" y="96" width="108" height="10" fill="#BAE6FD"/>
+  <rect x="332" y="96" width="108" height="46" fill="#F59E0B"/>
+  <rect x="332" y="96" width="108" height="10" fill="#FDE68A"/>
+  <rect x="136" y="164" width="108" height="46" fill="#22D3EE"/>
+  <rect x="136" y="164" width="108" height="10" fill="#CFFAFE"/>
+  <rect x="268" y="164" width="108" height="46" fill="#A855F7"/>
+  <rect x="268" y="164" width="108" height="10" fill="#E9D5FF"/>
+  <rect x="262" y="270" width="48" height="48" fill="#F8FAFC"/>
+  <rect x="262" y="270" width="48" height="12" fill="#38BDF8"/>
+  <rect x="148" y="388" width="216" height="32" fill="#38BDF8"/>
+  <rect x="148" y="412" width="216" height="8" fill="#0369A1"/>
+</svg>

@@ -1,0 +1,17 @@
+{
+  "projects": {
+    "default": "activegame-pwa-ar01"
+  },
+  "targets": {
+    "activegame-pwa-ar01": {
+      "hosting": {
+        "main": [
+          "activegame"
+        ],
+        "legacy": [
+          "activegame-pwa-ar01"
+        ]
+      }
+    }
+  }
+}

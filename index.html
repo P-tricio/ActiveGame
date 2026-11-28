@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#141210" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Silkscreen:wght@400;700&display=swap"
+    />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <title>ActiveGame: Arcade Corporal</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <video id="camera-video" playsinline muted autoplay class="hidden-video"></video>
+      <canvas id="game-canvas" class="game-canvas"></canvas>
+
+      <!-- HUD ligero para modo Run & Jump -->
+      <div id="runjump-hud" class="runjump-hud hidden">
+        <div class="rj-hud-top">
+          <div class="rj-score-box">
+            <span class="rj-label">PUNTOS</span>
+            <div class="rj-score-line">
+              <strong id="rj-score">0</strong>
+              <span id="rj-combo" class="rj-combo hidden">x2</span>
+            </div>
+          </div>
+          <div id="rj-timer" class="rj-timer">60s</div>
+          <div class="rj-jog-box">
+            <span class="rj-label">TROTE</span>
+            <strong id="rj-jog-spm">0 ppm</strong>
+            <div class="rj-jog-track">
+              <div id="rj-jog-fill" class="rj-jog-fill"></div>
+            </div>
+          </div>
+        </div>
+        <div id="rj-shield-badge" class="rj-shield-badge hidden">TURBO ESCUDO ×2</div>
+        <div id="rj-feedback-toast" class="rj-feedback-toast hidden">¡BOOST!</div>
+      </div>
+
+      <!-- Controles flotantes en partida -->
+      <div id="hud-controls" class="hud-controls hidden">
+        <button id="btn-hud-mute" class="icon-btn" type="button" aria-label="Silenciar">
+          Sonido
+        </button>
+        <button id="btn-hud-fullscreen" class="icon-btn" type="button" aria-label="Pantalla completa">
+          Pantalla
+        </button>
+        <button id="btn-hud-pause" class="icon-btn" type="button" aria-label="Pausar">
+          Pausa
+        </button>
+      </div>
+
+      <!-- Botones táctiles para probar Run & Jump en modo demo -->
+      <div id="runjump-demo-controls" class="runjump-demo-controls hidden">
+        <button id="btn-rj-left" class="rj-btn" type="button">◀ CARRIL</button>
+        <button id="btn-rj-jump" class="rj-btn" type="button">▲ SALTA</button>
+        <button id="btn-rj-duck" class="rj-btn" type="button">▼ AGÁCHATE</button>
+        <button id="btn-rj-right" class="rj-btn" type="button">CARRIL ▶</button>
+      </div>
+
+      <!-- Aviso de orientación vertical -->
+      <section id="orientation-gate" class="overlay-card orientation-gate hidden" aria-live="polite">
+        <div class="rotate-icon" aria-hidden="true">📱↻</div>
+        <h2>Gira el móvil en horizontal</h2>
+        <p>Apoya el teléfono en horizontal sobre una mesa o estantería para jugar cómodo.</p>
+        <button id="btn-ignore-orientation" class="btn-ghost" type="button">
+          Continuar en vertical
+        </button>
+      </section>
+
+      <!-- Menú principal y calibración en vivo -->
+      <section id="menu-screen" class="overlay-screen">
+        <div class="menu-layout">
+          <div class="preview-panel">
+            <div class="visor-header">
+              <span class="chassis-tag">MONITOR VISOR · 16:9</span>
+              <span class="chassis-tag">100% LOCAL</span>
+            </div>
+            <div class="visor-stage">
+              <canvas id="calibration-canvas" class="calibration-canvas"></canvas>
+              <div id="camera-loader" class="hw-loader hidden" role="status" aria-live="polite">
+                <div class="hw-loader-bars" aria-hidden="true"><span></span><span></span><span></span></div>
+                <span id="camera-loader-text" class="hw-loader-text">ACTIVANDO CÁMARA Y VISIÓN LOCAL…</span>
+              </div>
+            </div>
+            <div class="preview-bar">
+              <span id="tracker-badge" class="badge badge-neutral">Cámara en espera</span>
+              <span id="offline-badge" class="badge badge-offline hidden">Listo sin conexión</span>
+            </div>
+            <div id="daily-summary-bar" class="daily-summary-bar">
+              Hoy: 0 dosis · 0 cruces
+            </div>
+          </div>
+
+          <div class="controls-panel">
+            <header class="brand-header">
+              <span class="chassis-tag">UNIT AG-01 // SENSOR CORPORAL</span>
+              <div class="brand-top-row">
+                <h1>ACTIVE<span>GAME</span></h1>
+                <div class="brand-top-actions">
+                  <button id="btn-menu-tv" class="btn-tiny" type="button">Modo TV</button>
+                  <button id="btn-menu-fullscreen" class="btn-tiny" type="button">
+                    Pantalla completa
+                  </button>
+                </div>
+              </div>
+              <p id="brand-subtitle">
+                Muévete lateralmente para controlar la pala. Vídeo 100 % local.
+              </p>
+            </header>
+
+            <div id="tv-menu-bar" class="tv-menu-bar hidden">
+              <span id="tv-menu-status" class="badge badge-ok">MODO TV · SALA ----</span>
+              <div class="tv-menu-actions">
+                <button id="btn-tv-show-qr" class="btn-tiny" type="button">QR / J2</button>
+                <button id="btn-tv-exit" class="btn-tiny" type="button">Salir TV</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label">
+                <span>Modo de juego</span>
+              </div>
+              <div id="mode-group" class="segmented-group" role="group" aria-label="Modo de juego">
+                <button id="btn-mode-arkanoid" class="seg-btn active" type="button">
+                  Arkanoid · Lateral
+                </button>
+                <button id="btn-mode-runjump" class="seg-btn" type="button">
+                  Run &amp; Jump · Trote
+                </button>
+                <button id="btn-mode-tetris" class="seg-btn" type="button">
+                  Tetris · Cuerpo
+                </button>
+                <button id="btn-mode-pong" class="seg-btn" type="button">
+                  Pong · 1v1
+                </button>
+              </div>
+            </div>
+
+            <div id="lane-setting-row" class="setting-row">
+              <div class="setting-label">
+                <span>Carril útil en sala</span>
+                <strong id="lane-width-value">60%</strong>
+              </div>
+              <input
+                id="lane-width-slider"
+                type="range"
+                min="35"
+                max="95"
+                step="5"
+                value="60"
+              />
+              <div class="setting-actions">
+                <button id="btn-calibrate-steps" class="btn-small" type="button">
+                  Calibrar pasos (2 pasos)
+                </button>
+                <button id="btn-recenter" class="btn-small" type="button">
+                  Centrar
+                </button>
+                <button id="btn-menu-mute" class="btn-small" type="button">Sonido: ON</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label">
+                <span id="speed-setting-label">Velocidad</span>
+                <strong id="ball-speed-value">Normal · 1.0×</strong>
+              </div>
+              <input
+                id="ball-speed-slider"
+                type="range"
+                min="60"
+                max="150"
+                step="10"
+                value="100"
+              />
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label">
+                <span>Fondo de cámara en partida</span>
+                <strong id="cam-opacity-value">55%</strong>
+              </div>
+              <input
+                id="cam-opacity-slider"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value="55"
+              />
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label">
+                <span>Duración de sesión</span>
+                <span id="high-score-hint" class="hint-text">Récord: 0</span>
+              </div>
+              <div id="duration-group" class="segmented-group" role="group" aria-label="Duración">
+                <button class="seg-btn active" type="button" data-duration="60">1 min</button>
+                <button class="seg-btn" type="button" data-duration="90">90 s</button>
+                <button class="seg-btn" type="button" data-duration="300">5 min</button>
+                <button class="seg-btn" type="button" data-duration="600">10 min</button>
+                <button class="seg-btn" type="button" data-duration="1800">30 min</button>
+              </div>
+            </div>
+
+            <p id="menu-error" class="error-banner hidden"></p>
+
+            <div class="cta-stack">
+              <button id="btn-play-camera" class="btn-primary" type="button">
+                JUGAR CON CÁMARA
+              </button>
+              <button id="btn-play-demo" class="btn-secondary" type="button">
+                Probar con ratón / táctil
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Calibración física en 2 pasos -->
+      <section id="calibrate-screen" class="overlay-screen hidden">
+        <div class="countdown-box">
+          <canvas id="calibrate-canvas" class="countdown-canvas"></canvas>
+          <div class="countdown-overlay">
+            <div id="calibrate-step-pill" class="step-pill">PASO 1 DE 2</div>
+            <div id="calibrate-timer" class="countdown-number">3</div>
+            <p id="calibrate-instruction" class="countdown-subtitle">
+              Colócate en tu límite IZQUIERDO cómodo
+            </p>
+            <button id="btn-cancel-calibrate" class="btn-ghost" type="button">
+              Cancelar
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Cuenta atrás "Paso atrás" -->
+      <section id="countdown-screen" class="overlay-screen hidden">
+        <div class="countdown-box">
+          <canvas id="countdown-canvas" class="countdown-canvas"></canvas>
+          <div class="countdown-overlay">
+            <div id="countdown-status-pill" class="step-pill">ALÉJATE DEL MÓVIL</div>
+            <div id="countdown-number" class="countdown-number">3</div>
+            <p id="countdown-subtitle" class="countdown-subtitle">
+              Da un paso atrás y colócate dentro del carril
+            </p>
+            <button id="btn-skip-stepback" class="btn-ghost" type="button">
+              Saltar espera
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sala 1v1 Pong (2 teléfonos) -->
+      <section id="pong-lobby-screen" class="overlay-screen hidden">
+        <div class="modal-card pong-lobby-card">
+          <h2>Pong 1v1: Dos móviles</h2>
+          <p id="pong-lobby-subtitle" class="hint-sub">
+            Cada jugador usa su propia cámara a ~2 m. Latencia mínima P2P.
+          </p>
+
+          <div id="pong-lobby-setup" class="pong-lobby-body">
+            <button id="btn-pong-create" class="btn-primary" type="button">
+              Crear sala 1v1 (QR / Código)
+            </button>
+
+            <div class="join-row">
+              <input
+                id="input-room-code"
+                class="room-code-input"
+                type="text"
+                maxlength="4"
+                placeholder="CÓDIGO"
+                autocomplete="off"
+                autocapitalize="characters"
+              />
+              <button id="btn-pong-join" class="btn-secondary" type="button">Unirse</button>
+            </div>
+
+            <button id="btn-pong-ai" class="btn-small" type="button">
+              Jugar solo contra IA
+            </button>
+            <button id="btn-pong-back" class="btn-ghost" type="button">Volver al menú</button>
+          </div>
+
+          <div id="pong-lobby-waiting" class="pong-lobby-body hidden">
+            <div class="qr-row">
+              <canvas id="pong-qr-canvas" class="pong-qr-canvas" width="160" height="160"></canvas>
+              <div class="qr-info">
+                <span class="rj-label">CÓDIGO DE SALA</span>
+                <strong id="pong-room-code-display" class="room-code-display">----</strong>
+                <button id="btn-copy-room-link" class="btn-small" type="button">
+                  Copiar enlace
+                </button>
+              </div>
+            </div>
+            <p id="pong-lobby-status" class="step-pill">
+              Escanea el QR o introduce el código en el 2º móvil…
+            </p>
+            <button id="btn-pong-cancel" class="btn-ghost" type="button">Cancelar sala</button>
+          </div>
+
+          <div id="pong-lobby-loader" class="hw-loader-inline hidden" role="status" aria-live="polite">
+            <div class="hw-loader-bars" aria-hidden="true"><span></span><span></span><span></span></div>
+            <span id="pong-lobby-loader-text" class="hw-loader-text">CONECTANDO SALA 1V1…</span>
+          </div>
+
+          <p id="pong-lobby-error" class="error-banner hidden"></p>
+        </div>
+      </section>
+
+      <!-- Pausa con ajustes rápidos en vivo -->
+      <section id="pause-screen" class="overlay-screen hidden">
+        <div class="modal-card pause-card">
+          <h2>Partida en pausa</h2>
+          <div class="pause-settings">
+            <div class="setting-row">
+              <div class="setting-label">
+                <span id="pause-speed-label">Velocidad de bola</span>
+                <strong id="pause-speed-value">Normal · 1.0×</strong>
+              </div>
+              <input id="pause-speed-slider" type="range" min="60" max="150" step="10" value="100" />
+            </div>
+            <div class="setting-row">
+              <div class="setting-label">
+                <span>Carril útil</span>
+                <strong id="pause-lane-value">60%</strong>
+              </div>
+              <input id="pause-lane-slider" type="range" min="35" max="95" step="5" value="60" />
+            </div>
+            <div class="setting-row">
+              <div class="setting-label">
+                <span>Fondo de cámara</span>
+                <strong id="pause-opacity-value">55%</strong>
+              </div>
+              <input id="pause-opacity-slider" type="range" min="0" max="100" step="5" value="55" />
+            </div>
+          </div>
+          <div class="cta-stack">
+            <button id="btn-resume" class="btn-primary" type="button">Reanudar</button>
+            <button id="btn-quit-menu" class="btn-secondary" type="button">Volver al inicio</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Resumen final -->
+      <section id="summary-screen" class="overlay-screen hidden">
+        <div class="modal-card summary-card">
+          <div id="record-badge" class="record-badge hidden">¡NUEVO RÉCORD!</div>
+          <h2>¡Dosis completada!</h2>
+          <div id="summary-score" class="summary-score">0</div>
+          <div class="stats-grid">
+            <div class="stat-item">
+              <span id="label-stat-1">Cruces de carril</span>
+              <strong id="stat-crossings">0</strong>
+            </div>
+            <div class="stat-item">
+              <span id="label-stat-2">Distancia</span>
+              <strong id="stat-distance">0 carriles</strong>
+            </div>
+            <div class="stat-item">
+              <span id="label-stat-3">Golpes en carrera</span>
+              <strong id="stat-dashes">0</strong>
+            </div>
+            <div class="stat-item">
+              <span id="label-stat-4">Poderes (eje Y)</span>
+              <strong id="stat-squats">0</strong>
+            </div>
+            <div class="stat-item">
+              <span id="label-stat-5">Racha máx.</span>
+              <strong id="stat-combo">x1</strong>
+            </div>
+            <div class="stat-item">
+              <span id="label-stat-6">Bloques / Oleada</span>
+              <strong id="stat-bricks">0 · #1</strong>
+            </div>
+          </div>
+          <p id="summary-daily-note" class="daily-summary-bar">Hoy: 1 dosis · 0 cruces</p>
+          <p id="summary-rematch-status" class="step-pill hidden"></p>
+          <div class="cta-row">
+            <button id="btn-replay" class="btn-primary" type="button">Jugar otra vez</button>
+            <button id="btn-summary-menu" class="btn-secondary" type="button">Menú / Ajustes</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Modo TV Consola (QR / Emparejamiento de 1 o 2 sensores móviles) -->
+      <section id="tv-lobby-screen" class="overlay-screen hidden">
+        <div class="modal-card tv-lobby-card">
+          <h2>Pantalla TV · Consola</h2>
+          <p class="hint-sub">
+            Escanea el QR con tu móvil para usarlo como sensor corporal a 60 fps.
+          </p>
+
+          <div id="tv-lobby-loader" class="hw-loader-inline" role="status" aria-live="polite">
+            <div class="hw-loader-bars" aria-hidden="true"><span></span><span></span><span></span></div>
+            <span id="tv-lobby-loader-text" class="hw-loader-text">CREANDO SALA TV…</span>
+          </div>
+
+          <div id="tv-lobby-ready" class="pong-lobby-body hidden">
+            <div class="qr-row">
+              <canvas id="tv-qr-canvas" class="tv-qr-canvas" width="200" height="200"></canvas>
+              <div class="qr-info">
+                <span class="rj-label">SALA TV</span>
+                <strong id="tv-room-code-display" class="room-code-display">----</strong>
+                <button id="btn-tv-copy-link" class="btn-small" type="button">
+                  Copiar enlace
+                </button>
+              </div>
+            </div>
+
+            <div class="tv-slots-grid">
+              <div class="tv-slot-row">
+                <span>Sensor J1</span>
+                <span id="tv-slot-p1" class="badge badge-neutral">Esperando móvil…</span>
+              </div>
+              <div class="tv-slot-row">
+                <span>Sensor J2 (Pong 1v1)</span>
+                <span id="tv-slot-p2" class="badge badge-neutral">Opcional</span>
+              </div>
+            </div>
+
+            <div class="cta-row">
+              <button id="btn-tv-continue" class="btn-primary" type="button">
+                Elegir juego en TV
+              </button>
+              <button id="btn-tv-lobby-cancel" class="btn-secondary" type="button">
+                Salir modo TV
+              </button>
+            </div>
+          </div>
+
+          <p id="tv-lobby-error" class="error-banner hidden"></p>
+        </div>
+      </section>
+
+      <!-- Modo Móvil Sensor para TV -->
+      <section id="sensor-screen" class="overlay-screen hidden">
+        <div class="modal-card sensor-card">
+          <div class="sensor-header">
+            <div>
+              <span class="chassis-tag">MODO SENSOR TV</span>
+              <h2>Sensor Corporal TV</h2>
+            </div>
+            <div class="sensor-badges">
+              <span id="sensor-slot-badge" class="badge badge-ok">SENSOR J1</span>
+              <span id="sensor-net-badge" class="badge badge-neutral">Conectando TV…</span>
+            </div>
+          </div>
+
+          <div class="visor-stage">
+            <canvas id="sensor-canvas" class="calibration-canvas"></canvas>
+            <div id="sensor-loader" class="hw-loader hidden" role="status" aria-live="polite">
+              <div class="hw-loader-bars" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span id="sensor-loader-text" class="hw-loader-text">CONECTANDO CON LA TV…</span>
+            </div>
+          </div>
+
+          <p id="sensor-tv-status" class="step-pill">TV: CONECTADA · EN MENÚ</p>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Carril útil del sensor</span>
+              <strong id="sensor-lane-value">60%</strong>
+            </div>
+            <div class="inline-actions">
+              <input id="sensor-lane-slider" type="range" min="35" max="95" step="5" value="60" />
+              <button id="btn-sensor-recenter" class="btn-small" type="button">Centrar</button>
+            </div>
+          </div>
+
+          <div id="sensor-remote-controls" class="sensor-remote-controls">
+            <div class="segmented-group" role="group" aria-label="Modo de juego en TV">
+              <button class="seg-btn active" type="button" data-tv-mode="arkanoid">Arkanoid</button>
+              <button class="seg-btn" type="button" data-tv-mode="runjump">Run &amp; Jump</button>
+              <button class="seg-btn" type="button" data-tv-mode="tetris">Tetris</button>
+              <button class="seg-btn" type="button" data-tv-mode="pong">Pong</button>
+            </div>
+            <div class="sensor-remote-grid">
+              <button id="btn-sensor-start" class="btn-primary" type="button">▶ Iniciar en TV</button>
+              <button id="btn-sensor-pause" class="btn-secondary" type="button">Pausa</button>
+              <button id="btn-sensor-menu" class="btn-secondary" type="button">Menú TV</button>
+              <button id="btn-sensor-disconnect" class="btn-ghost" type="button">Desconectar</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

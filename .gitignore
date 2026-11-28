@@ -1,0 +1,7 @@
+node_modules
+dist
+public/mediapipe/wasm
+assets-src
+.DS_Store
+*.log
+.firebase

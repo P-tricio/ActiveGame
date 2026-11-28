@@ -1,0 +1,12 @@
+{
+  "rules": {
+    "rooms": {
+      ".read": false,
+      ".write": false,
+      "$roomId": {
+        ".read": "$roomId.length === 4",
+        ".write": "$roomId.length === 4 && (!newData.exists() || newData.child('updatedAt').isNumber())"
+      }
+    }
+  }
+}

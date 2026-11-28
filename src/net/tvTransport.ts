@@ -31,13 +31,16 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' }
 ];
 
-const WEBRTC_FALLBACK_TIMEOUT_MS = 3500;
+const WEBRTC_FALLBACK_TIMEOUT_MS = 2000;
 const RTDB_SENSOR_MIN_INTERVAL_MS = 25;
 const SAMPLE_STALE_MS = 1200;
+
+export type TvSlotStatus = 'offline' | 'loading_camera' | 'connecting' | 'ready';
 
 interface SlotPeerState {
   slot: TvSlot;
   connected: boolean;
+  cameraReady: boolean;
   mode: TransportMode;
   rttMs: number;
   pc: RTCPeerConnection | null;
@@ -58,6 +61,7 @@ function createSlotState(slot: TvSlot): SlotPeerState {
   return {
     slot,
     connected: false,
+    cameraReady: false,
     mode: 'disconnected',
     rttMs: 25,
     pc: null,
@@ -107,12 +111,21 @@ export class TvHostSession {
     return this.slots[slot].connected;
   }
 
+  getSlotStatus(slot: TvSlot): TvSlotStatus {
+    const s = this.slots[slot];
+    if (!s.connected) return 'offline';
+    if (!s.cameraReady) return 'loading_camera';
+    if (s.mode === 'connecting') return 'connecting';
+    return 'ready';
+  }
+
   getSlotBadge(slot: TvSlot): string {
     const s = this.slots[slot];
     if (!s.connected) return 'Sin sensor';
+    if (!s.cameraReady) return 'Cargando cámara…';
     if (s.mode === 'webrtc') return `P2P · ${Math.round(s.rttMs)} ms`;
     if (s.mode === 'rtdb') return `Nube · ${Math.round(s.rttMs)} ms`;
-    return 'Conectando…';
+    return 'Enlazando P2P…';
   }
 
   getLatestSample(slot: TvSlot): TrackingSample {
@@ -201,17 +214,24 @@ export class TvHostSession {
   }
 
   private watchSlot(db: Database, code: string, slot: TvSlot): void {
-    const onlineRef = ref(db, `rooms/${code}/slots/${slot}/online`);
-    const unsub = onValue(onlineRef, (snap) => {
-      const online = Boolean(snap.val());
+    const slotRef = ref(db, `rooms/${code}/slots/${slot}`);
+    const unsub = onValue(slotRef, (snap) => {
+      const val = snap.val() as { online?: boolean; cameraReady?: boolean } | null;
+      const online = Boolean(val?.online);
+      const camReady = Boolean(val?.cameraReady);
       const st = this.slots[slot];
+
       if (online && !st.connected) {
         st.connected = true;
+        st.cameraReady = camReady;
         st.mode = 'connecting';
         this.setupSlotPeer(db, code, slot);
         if (this.lastTvState) {
           this.broadcastTvState(this.lastTvState);
         }
+        this.callbacks.onSlotsChange?.();
+      } else if (online && st.connected && st.cameraReady !== camReady) {
+        st.cameraReady = camReady;
         this.callbacks.onSlotsChange?.();
       } else if (!online && st.connected && !this.closed) {
         this.teardownSlotPeer(slot);
@@ -475,13 +495,18 @@ export class PhoneSensorSession {
     return 'Sin red';
   }
 
+  setCameraReady(ready: boolean): void {
+    if (this.closed || !this.db || !this.roomCode) return;
+    void set(ref(this.db, `rooms/${this.roomCode}/slots/${this.slot}/cameraReady`), ready);
+  }
+
   private setMode(next: TransportMode): void {
     if (this.mode === next) return;
     this.mode = next;
     this.callbacks.onStatusChange?.(next);
   }
 
-  async joinTvRoom(rawCode: string): Promise<TvSlot> {
+  async joinTvRoom(rawCode: string, cameraReady = false): Promise<TvSlot> {
     const code = normalizeRoomCode(rawCode);
     if (code.length !== 4) {
       throw new Error('Código de sala TV inválido.');
@@ -516,7 +541,10 @@ export class PhoneSensorSession {
     this.slot = chosenSlot;
     this.roomCode = code;
 
-    await update(ref(db, `rooms/${code}/slots/${chosenSlot}`), { online: true });
+    await update(ref(db, `rooms/${code}/slots/${chosenSlot}`), {
+      online: true,
+      cameraReady
+    });
     await update(roomRef, { updatedAt: Date.now() });
     void onDisconnect(child(roomRef, `slots/${chosenSlot}/online`)).set(false);
 

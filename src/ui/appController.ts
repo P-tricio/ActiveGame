@@ -71,6 +71,7 @@ export class AppController {
   private readonly countdownCanvas = getEl<HTMLCanvasElement>('countdown-canvas');
 
   private readonly menuScreen = getEl<HTMLElement>('menu-screen');
+  private readonly bootLoader = getEl<HTMLElement>('boot-loader');
   private readonly pongLobbyScreen = getEl<HTMLElement>('pong-lobby-screen');
   private readonly tvLobbyScreen = getEl<HTMLElement>('tv-lobby-screen');
   private readonly sensorScreen = getEl<HTMLElement>('sensor-screen');
@@ -96,6 +97,9 @@ export class AppController {
   private readonly btnTvCopyLink = getEl<HTMLButtonElement>('btn-tv-copy-link');
   private readonly tvSlotP1 = getEl<HTMLElement>('tv-slot-p1');
   private readonly tvSlotP2 = getEl<HTMLElement>('tv-slot-p2');
+  private readonly tvConnectStatus = getEl<HTMLElement>('tv-connect-status');
+  private readonly tvConnectBars = getEl<HTMLElement>('tv-connect-bars');
+  private readonly tvConnectText = getEl<HTMLElement>('tv-connect-text');
   private readonly btnTvContinue = getEl<HTMLButtonElement>('btn-tv-continue');
   private readonly btnTvLobbyCancel = getEl<HTMLButtonElement>('btn-tv-lobby-cancel');
   private readonly tvLobbyError = getEl<HTMLElement>('tv-lobby-error');
@@ -359,6 +363,7 @@ export class AppController {
     if (startup === 'normal' || startup === 'room') {
       void this.ensureCameraActive(true);
     }
+    this.bootLoader.classList.add('hidden');
     this.startLoop();
   }
 
@@ -1036,7 +1041,7 @@ export class AppController {
     this.closeTvHostSession();
 
     this.tvLobbyError.classList.add('hidden');
-    this.tvLobbyLoaderText.textContent = 'CREANDO SALA TV…';
+    this.tvLobbyLoaderText.textContent = 'CARGANDO MÓDULO TV…';
     this.tvLobbyLoader.classList.remove('hidden');
     this.tvLobbyReady.classList.add('hidden');
     this.setPhase('tv_lobby');
@@ -1046,6 +1051,7 @@ export class AppController {
         import('../net/tvTransport'),
         import('qrcode')
       ]);
+      this.tvLobbyLoaderText.textContent = 'CREANDO SALA EN SERVIDOR…';
       const host = new TvHostSessionClass({
         onCommand: (cmd) => this.handleTvSensorCommand(cmd),
         onSlotsChange: () => {
@@ -1055,6 +1061,7 @@ export class AppController {
       });
       this.tvHost = host;
       const code = await host.createTvRoom();
+      this.tvLobbyLoaderText.textContent = 'GENERANDO CÓDIGO QR…';
       const url = `${PUBLIC_APP_URL}/?sensor=${code}`;
       this.tvRoomCodeDisplay.textContent = code;
       await qrMod.default.toCanvas(this.tvQrCanvas, url, {
@@ -1089,16 +1096,50 @@ export class AppController {
     if (!active || !this.tvHost) return;
 
     const code = this.tvHost.getRoomCode() || '----';
-    const p1Ok = this.tvHost.isSlotConnected('p1');
-    const p2Ok = this.tvHost.isSlotConnected('p2');
-    this.tvMenuStatus.textContent = `MODO TV · ${code} · J1 ${p1Ok ? 'OK' : '…'}${p2Ok ? ' · J2 OK' : ''}`;
+    const p1Status = this.tvHost.getSlotStatus('p1');
+    const p2Status = this.tvHost.getSlotStatus('p2');
+    const p1Label = p1Status === 'ready' ? 'OK' : p1Status === 'offline' ? '…' : 'CARGANDO';
+    const p2Label = p2Status === 'ready' ? ' · J2 OK' : p2Status !== 'offline' ? ' · J2…' : '';
+    this.tvMenuStatus.textContent = `MODO TV · ${code} · J1 ${p1Label}${p2Label}`;
 
-    this.tvSlotP1.textContent = p1Ok ? `Conectado (${this.tvHost.getSlotBadge('p1')})` : 'Esperando móvil…';
-    this.tvSlotP1.className = `badge ${p1Ok ? 'badge-ok' : 'badge-neutral'}`;
-    this.tvSlotP2.textContent = p2Ok
-      ? `Conectado (${this.tvHost.getSlotBadge('p2')})`
-      : 'Opcional (Pong 1v1)';
-    this.tvSlotP2.className = `badge ${p2Ok ? 'badge-ok' : 'badge-neutral'}`;
+    const slotCls = (st: typeof p1Status) =>
+      st === 'ready' ? 'badge-ok' : st === 'offline' ? 'badge-neutral' : 'badge-warn';
+
+    this.tvSlotP1.textContent =
+      p1Status === 'offline' ? 'Esperando móvil…' : this.tvHost.getSlotBadge('p1');
+    this.tvSlotP1.className = `badge ${slotCls(p1Status)}`;
+
+    this.tvSlotP2.textContent =
+      p2Status === 'offline' ? 'Opcional (Pong 1v1)' : this.tvHost.getSlotBadge('p2');
+    this.tvSlotP2.className = `badge ${slotCls(p2Status)}`;
+
+    if (p1Status === 'loading_camera') {
+      this.tvConnectBars.classList.remove('hidden');
+      this.tvConnectStatus.classList.remove('is-ready');
+      this.tvConnectText.textContent = 'MÓVIL J1 CONECTADO · ACTIVANDO CÁMARA…';
+    } else if (p1Status === 'connecting') {
+      this.tvConnectBars.classList.remove('hidden');
+      this.tvConnectStatus.classList.remove('is-ready');
+      this.tvConnectText.textContent = 'ENLAZANDO CANAL DE BAJA LATENCIA…';
+    } else if (
+      p1Status === 'ready' &&
+      (p2Status === 'loading_camera' || p2Status === 'connecting')
+    ) {
+      this.tvConnectBars.classList.remove('hidden');
+      this.tvConnectStatus.classList.remove('is-ready');
+      this.tvConnectText.textContent = 'J1 LISTO · CONECTANDO SENSOR J2…';
+    } else if (p1Status === 'ready') {
+      this.tvConnectBars.classList.add('hidden');
+      this.tvConnectStatus.classList.add('is-ready');
+      this.tvConnectText.textContent =
+        p2Status === 'ready'
+          ? '¡J1 Y J2 LISTOS PARA PONG 1V1 EN TV!'
+          : '¡SENSOR J1 LISTO! YA PUEDES JUGAR EN LA TV';
+    } else {
+      this.tvConnectBars.classList.remove('hidden');
+      this.tvConnectStatus.classList.remove('is-ready');
+      this.tvConnectText.textContent = 'ESPERANDO QUE ESCANEES EL QR EN TU MÓVIL…';
+    }
   }
 
   private broadcastCurrentTvState(): void {
@@ -1164,22 +1205,15 @@ export class AppController {
     this.sensorLastSendMs = 0;
     this.sensorLatchedStep = false;
     this.lastTvPhaseSeen = 'menu';
-    this.sensorTvStatus.textContent = 'INICIANDO CÁMARA LOCAL…';
+    this.sensorTvStatus.textContent = 'CONECTANDO CON TV Y CÁMARA…';
     this.sensorTvStatus.className = 'step-pill pill-warn';
-    this.sensorLoaderText.textContent = 'ACTIVANDO CÁMARA Y VISIÓN LOCAL…';
+    this.sensorLoaderText.textContent = 'CONECTANDO CON TV Y CÁMARA…';
     this.sensorLoader.classList.remove('hidden');
     this.setPhase('tv_sensor');
 
-    const ok = await this.ensureCameraActive(false);
-    if (!ok) {
-      this.sensorLoader.classList.add('hidden');
-      this.sensorTvStatus.textContent = 'CÁMARA NO DISPONIBLE · PERMITE EL ACCESO';
-      this.sensorTvStatus.className = 'step-pill pill-warn';
-      return;
-    }
+    const cameraPromise = this.ensureCameraActive(false);
 
     try {
-      this.sensorLoaderText.textContent = `CONECTANDO CON TV (${code})…`;
       const { PhoneSensorSession: PhoneSensorSessionClass } = await import('../net/tvTransport');
       const sensor = new PhoneSensorSessionClass({
         onTvState: (state) => {
@@ -1208,9 +1242,26 @@ export class AppController {
         }
       });
       this.phoneSensor = sensor;
-      const slot = await sensor.joinTvRoom(code);
+      const slot = await sensor.joinTvRoom(code, this.cameraReady);
       this.sensorSlotBadge.textContent = slot === 'p1' ? 'SENSOR J1' : 'SENSOR J2';
       this.sensorNetBadge.textContent = sensor.getTransportBadge();
+
+      if (!this.cameraReady) {
+        this.sensorLoaderText.textContent = 'TV ENLAZADA · ACTIVANDO CÁMARA…';
+        this.sensorTvStatus.textContent = 'TV CONECTADA · ACTIVANDO CÁMARA…';
+        this.sensorTvStatus.className = 'step-pill pill-warn';
+      }
+
+      const camOk = await cameraPromise;
+      if (!camOk) {
+        this.closePhoneSensor();
+        this.sensorLoader.classList.add('hidden');
+        this.sensorTvStatus.textContent = 'CÁMARA NO DISPONIBLE · PERMITE EL ACCESO';
+        this.sensorTvStatus.className = 'step-pill pill-warn';
+        return;
+      }
+
+      sensor.setCameraReady(true);
       this.sensorTvStatus.textContent = `CONECTADO A SALA ${code}`;
       this.sensorTvStatus.className = 'step-pill pill-ok';
       this.sensorLoader.classList.add('hidden');
@@ -1221,6 +1272,7 @@ export class AppController {
       this.sensorTvStatus.textContent =
         err instanceof Error ? err.message : 'No se pudo conectar con la TV.';
       this.sensorTvStatus.className = 'step-pill pill-warn';
+      void cameraPromise.catch(() => false);
     }
   }
 

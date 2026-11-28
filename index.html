@@ -21,6 +21,10 @@
   </head>
   <body>
     <div id="app" class="app-shell">
+      <div id="boot-loader" class="boot-loader" role="status" aria-live="polite">
+        <div class="hw-loader-bars" aria-hidden="true"><span></span><span></span><span></span></div>
+        <span class="hw-loader-text">INICIANDO ACTIVEGAME…</span>
+      </div>
       <video id="camera-video" playsinline muted autoplay class="hidden-video"></video>
       <canvas id="game-canvas" class="game-canvas"></canvas>
 
@@ -430,6 +434,13 @@
                 <span>Sensor J2 (Pong 1v1)</span>
                 <span id="tv-slot-p2" class="badge badge-neutral">Opcional</span>
               </div>
+            </div>
+
+            <div id="tv-connect-status" class="tv-connect-status" role="status" aria-live="polite">
+              <div id="tv-connect-bars" class="hw-loader-bars hw-loader-bars-sm" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <span id="tv-connect-text" class="hw-loader-text">ESPERANDO ESCANEO DEL QR EN TU MÓVIL…</span>
             </div>
 
             <div class="cta-row">
